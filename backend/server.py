@@ -97,7 +97,7 @@ def out(doc):
 
 
 def norm(s: str) -> str:
-    return re.sub(r"\s+", " ", re.sub(r"[^A-Za-z0-9 ]", " ", s or "")).strip().upper()
+    return re.sub(r"\s+", " ", re.sub(r"[^\w ]|_", " ", s or "")).strip().upper()
 
 
 MONTHS = {m: i for i, m in enumerate(["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"], 1)}
@@ -388,10 +388,11 @@ async def save_profile(body: ProfileIn, member: dict = Depends(citizen_only)):
     if existing and (norm(existing["full_name"]) != norm(data["full_name"]) or existing["dob"] != data["dob"]):
         update["identity_status"] = "pending"
         update["identity_result"] = None
-    await db.citizen_profiles.update_one({"user_id": uid}, {"$set": update, "$setOnInsert": {
-        "user_id": uid, "identity_status": "pending", "identity_result": None, "identity_attempts": 0,
-        "mobile_verified": False, "sos_mode": "normal", "audio_opt_in": False, "emergency_setup": "not_started",
-        "created_at": now()}}, upsert=True)
+    defaults = {"user_id": uid, "identity_status": "pending", "identity_result": None, "identity_attempts": 0,
+                "mobile_verified": False, "sos_mode": "normal", "audio_opt_in": False,
+                "emergency_setup": "not_started", "created_at": now()}
+    on_insert = {k: v for k, v in defaults.items() if k not in update}
+    await db.citizen_profiles.update_one({"user_id": uid}, {"$set": update, "$setOnInsert": on_insert}, upsert=True)
     return out(await db.citizen_profiles.find_one({"user_id": uid}))
 
 

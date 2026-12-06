@@ -1,0 +1,24 @@
+# CrimeReport-AI — PRD
+
+## Original problem statement
+"CrimeReport-AI — Phase 1: Core Foundation" (full brief in the first chat message): consent-driven citizen safety platform (Prevent / Protect / Report / Respond). Phase 1 only: landing page, 3 roles (citizen self-registers; police stations created only by admin; admin via secure server-side setup), citizen registration + local OCR synthetic-ID matching, emergency preferences, citizen dashboard (SOS + Guardian AI as planned placeholders), crime reporting with review, idempotency and CR-YYYY-NNNNNN references, district/jurisdiction station routing with unassigned admin queue, police command center (stats, search, filters, status updates, remarks, history, 3–5s refresh), admin panel (citizens, ID review, station CRUD/activate/reset, report transfer, audit logs), My Reports + 24h drafts (TTL), guardian contacts. No fake features, no government claims, no anonymous reporting / public map. User choices: Emergent-managed email+password login; admin = asus01132007@gmail.com (verified). Minimize credits; no paid AI; no deploy.
+
+## Architecture
+- React (CRA + Tailwind + shadcn) / FastAPI / MongoDB. Auth: Emergent-managed Clerk (`backend/clerk_auth.py`), roles in `users` collection (admin/police/citizen), enforced server-side per request.
+- Police accounts: admin creates Clerk user via Clerk Backend API + `police_stations` doc; reset password via Clerk PATCH (signs out sessions); deactivation blocks all police API access.
+- OCR: tesseract.js in browser; only match result stored; sample card generated client-side on canvas.
+- Collections: users, citizen_profiles, police_stations, reports, report_drafts (TTL on expires_at + backend expiry filter), case_updates, emergency_contacts, notifications, audit_logs, counters.
+- In-memory rate limiting on report submit, drafts, profile, ID check, station create, password reset.
+
+## Implemented (2026-12-06)
+- All Phase 1 pages/routes: /, /privacy, /help, /sign-in, /sign-up, /police/login, /admin/login, /app, /onboarding, /citizen/*, /police, /police/reports/:id, /admin.
+- Backend endpoints: /api/me, /api/citizen/{profile,identity-check,identity-review,emergency-prefs}, /api/contacts, /api/reports, /api/drafts, /api/notifications, /api/police/{stats,reports,reports/:id,status,remarks}, /api/admin/{overview,citizens,stations,reports,transfer,audit-logs,users}.
+- Fixed after testing: profile edit Mongo conflict; Unicode-aware district/name normalization; test accounts no longer share a known password.
+
+## Backlog
+- P0: ambiguous routing (multiple stations match) → queue; existing-user admin promotion after later email verification; session revocation check for reset station credentials; guard police writes against concurrent transfer; persist idempotency key across reload; keyboard access for admin report rows; non-Latin names.
+- P1: Phase 2 Emergency (SOS, live GPS, guardian alerts, evidence vault).
+- P2: Phase 3 Guardian AI (ElevenLabs), Phase 4 Cyber Shield, Phase 5 PWA.
+
+## Next tasks
+- Address remaining test findings the user selects; then Phase 2.

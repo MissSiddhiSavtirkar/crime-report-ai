@@ -2,6 +2,7 @@
 Usage: python3 /app/scripts/clerk_test_tokens.py  -> writes /tmp/tokens.json"""
 import json
 import os
+import secrets
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -11,7 +12,7 @@ from pymongo import MongoClient
 
 load_dotenv("/app/backend/.env")
 SK = os.environ["CLERK_SECRET_KEY"]
-PW = "Test-pass-CR2026!"
+PW = "T-" + secrets.token_urlsafe(18)  # random: test accounts are reached only via tokens, never a shared password
 USERS = {"admin": "cr_admin+clerk_test@example.com", "citizen_a": "cr_citizen_a+clerk_test@example.com",
          "citizen_b": "cr_citizen_b+clerk_test@example.com"}
 
