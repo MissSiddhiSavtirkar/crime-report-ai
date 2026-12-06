@@ -1,0 +1,54 @@
+import { useCallback, useEffect, useState } from "react";
+import { toast } from "sonner";
+import { Card, NativeSelect, Empty, Pill } from "@/components/common";
+import { useApi, errMsg, fmtDate } from "@/lib/api";
+import { useMe } from "@/context/MeContext";
+
+export function AuditTab() {
+  const api = useApi();
+  const [rows, setRows] = useState(null);
+  useEffect(() => { api.get("/admin/audit-logs").then(({ data }) => setRows(data)).catch((e) => toast.error(errMsg(e))); }, [api]);
+  return (
+    <Card className="overflow-hidden" data-testid="admin-audit"><div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead className="bg-slate-50 text-left text-slate-500"><tr>{["Time", "Action", "Target", "Actor", "Details"].map((h) => <th key={h} className="px-4 py-3 font-semibold whitespace-nowrap">{h}</th>)}</tr></thead>
+        <tbody>{rows?.map((a) => (
+          <tr key={a.id} className="border-t align-top" data-testid="audit-row">
+            <td className="px-4 py-3 whitespace-nowrap text-slate-500">{fmtDate(a.created_at)}</td>
+            <td className="px-4 py-3 font-semibold text-blue-950 whitespace-nowrap">{a.action.replace(/_/g, " ")}</td>
+            <td className="px-4 py-3 whitespace-nowrap">{a.target}</td>
+            <td className="px-4 py-3 whitespace-nowrap">{a.actor_role}{a.actor_email ? ` · ${a.actor_email}` : ""}</td>
+            <td className="px-4 py-3 text-xs text-slate-500 break-all">{Object.keys(a.details || {}).length ? JSON.stringify(a.details) : ""}</td>
+          </tr>))}</tbody>
+      </table></div>
+      {rows?.length === 0 && <Empty title="No audit events yet" />}
+    </Card>
+  );
+}
+
+export function UsersTab() {
+  const api = useApi();
+  const { me } = useMe();
+  const [data, setData] = useState(null);
+  const load = useCallback(() => api.get("/admin/users").then(({ data }) => setData(data)).catch((e) => toast.error(errMsg(e))), [api]);
+  useEffect(() => { load(); }, [load]);
+  const change = async (uid, role) => {
+    try { await api.patch(`/admin/users/${uid}/role`, { role }); toast.success("Role updated"); load(); } catch (e) { toast.error(errMsg(e)); }
+  };
+  return (
+    <Card className="overflow-hidden" data-testid="admin-users"><div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead className="bg-slate-50 text-left text-slate-500"><tr>{["Email", "Role", "Joined"].map((h) => <th key={h} className="px-4 py-3 font-semibold">{h}</th>)}</tr></thead>
+        <tbody>{data?.users.map((u) => (
+          <tr key={u.user_id} className="border-t" data-testid="user-row">
+            <td className="px-4 py-3 break-all">{u.email || u.user_id}{u.user_id === me.user_id && <Pill className="bg-blue-50 text-blue-700 ml-2">you</Pill>}</td>
+            <td className="px-4 py-3">{u.role === "police" ? <Pill className="bg-slate-100 text-slate-700">police (managed in Stations)</Pill> : (
+              <NativeSelect className="h-9 w-36" value={u.role} onChange={(e) => change(u.user_id, e.target.value)} data-testid="user-role-select">
+                {data.roles.map((r) => <option key={r} value={r}>{r}</option>)}
+              </NativeSelect>)}</td>
+            <td className="px-4 py-3 whitespace-nowrap text-slate-500">{fmtDate(u.created_at)}</td>
+          </tr>))}</tbody>
+      </table></div>
+    </Card>
+  );
+}
