@@ -11,6 +11,23 @@ const Ok = ({ v, label }) => (
   <span className="flex items-center gap-1.5 text-sm">{v ? <CheckCircle2 className="h-4 w-4 text-emerald-600" /> : <XCircle className="h-4 w-4 text-slate-400" />}{label}</span>
 );
 
+function SyncAgent() {
+  const api = useApi();
+  const [busy, setBusy] = useState(false);
+  const [rep, setRep] = useState(null);
+  const run = async () => {
+    setBusy(true);
+    try { const { data } = await api.post("/admin/guardian-ai/sync"); setRep(data); toast[data.agent === "ok" ? "success" : "error"](data.agent === "ok" ? "Guardian AI agent configured" : "Agent update failed — see details"); }
+    catch (e) { toast.error(errMsg(e)); } finally { setBusy(false); }
+  };
+  return (
+    <div className="pt-2 border-t">
+      <Button variant="outline" className="h-10" onClick={run} disabled={busy} data-testid="guardian-ai-sync">{busy ? "Configuring…" : "Configure Guardian AI agent (prompt + tools)"}</Button>
+      {rep && <div className="text-xs mt-2 space-y-0.5" data-testid="guardian-ai-sync-report"><p>Agent: {rep.agent}</p>{Object.entries(rep.tools).map(([k, v]) => <p key={k}>{k}: {v}</p>)}</div>}
+    </div>
+  );
+}
+
 function Integrations() {
   const api = useApi();
   const [d, setD] = useState(null);
@@ -24,8 +41,9 @@ function Integrations() {
       <div className="flex flex-wrap gap-x-5 gap-y-1">
         <Ok v={d.resend.api_key} label="RESEND_API_KEY" /><Ok v={d.resend.from_email} label="RESEND_FROM_EMAIL" />
         <Ok v={d.emergent_managed_email} label="Managed email" /><Ok v={d.private_storage} label="Private evidence storage" />
-        {Object.entries(d.build2).map(([k, v]) => <Ok key={k} v={v} label={`${k} (Build 2)`} />)}
+        {Object.entries(d.build2).map(([k, v]) => <Ok key={k} v={v} label={k} />)}
       </div>
+      <SyncAgent />
     </Card>
   );
 }

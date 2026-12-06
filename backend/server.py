@@ -55,6 +55,7 @@ INDEXES: dict[str, list[IndexModel]] = {
                            IndexModel([("citizen_id", ASCENDING)], name="citizen_id")],
     "notifications": [IndexModel([("user_id", ASCENDING), ("created_at", DESCENDING)], name="user_created")],
     "audit_logs": [IndexModel([("created_at", DESCENDING)], name="created_desc")],
+    "fraud_scans": [IndexModel([("citizen_id", ASCENDING), ("created_at", DESCENDING)], name="citizen_created")],
 }
 
 
@@ -990,6 +991,11 @@ except ModuleNotFoundError:
     from emergency import build_router
 import sys as _sys
 app.include_router(build_router(_sys.modules[__name__]))
+try:
+    from backend.cyber_ai import build_router as build_cyber
+except ModuleNotFoundError:
+    from cyber_ai import build_router as build_cyber
+app.include_router(build_cyber(_sys.modules[__name__]))
 app.include_router(clerk_router)
 
 app.add_middleware(

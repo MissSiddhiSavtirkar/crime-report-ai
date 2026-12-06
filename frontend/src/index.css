@@ -113,3 +113,13 @@ code {
         border-bottom-color: inherit;
     }
 }
+
+@layer utilities {
+    .orb-pulse { animation: orb-pulse 2.4s ease-in-out infinite; }
+    .orb-pulse-fast { animation: orb-pulse 0.9s ease-in-out infinite; }
+    .animate-spin-slow { animation: spin 3s linear infinite; }
+}
+@keyframes orb-pulse { 0%, 100% { transform: scale(0.92); opacity: 0.7; } 50% { transform: scale(1.06); opacity: 1; } }
+input[type="date"], input[type="time"] { min-width: 0; max-width: 100%; -webkit-appearance: none; appearance: none; display: block; }
+input, select, textarea { min-width: 0; max-width: 100%; }
+@media (prefers-reduced-motion: reduce) { .orb-pulse, .orb-pulse-fast, .animate-spin-slow { animation: none; } }

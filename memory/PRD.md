@@ -10,6 +10,13 @@
 - Collections: users, citizen_profiles, police_stations, reports, report_drafts (TTL on expires_at + backend expiry filter), case_updates, emergency_contacts, notifications, audit_logs, counters.
 - In-memory rate limiting on report submit, drafts, profile, ID check, station create, password reset.
 
+## Master Build 2 (2026-12-06) — implemented; NOT functionally tested (owner tests manually)
+- Guardian AI: /citizen/guardian-ai (ElevenLabs @elevenlabs/react, backend signed URL /api/guardian/session, 10 client tools calling existing authorized APIs, on-screen confirmation for submit/SOS/add guardian). Admin button "Configure Guardian AI agent" (POST /api/admin/guardian-ai/sync) creates/updates client tools + prompt + first message in the owner's agent.
+- Cyber Shield (backend/cyber_ai.py, collection fraud_scans): URL (Safe Browsing + heuristics), QR/UPI (local jsQR decode, UPI parsing), message + screenshot (Gemini gemini-3-flash-preview with owner key), file hash (VirusTotal, hash computed in browser); history/delete; scan-to-report (?scan=id).
+- Fixes: audio recorded as independent 15s segments (old timeslice chunks after #0 were headerless → unplayable; tiny 5-byte blobs rejected <1KB), correct ext/content type, server-confirmed backup count; police list evidence counts; safety states (unconfirmed/confirmed/resolved), connection-loss detection + guardian/station updates with dedupe flags; PIN lockout after 5 failures; Silent SOS compact panel; reverse-geocoded district (Nominatim) with confirmation; readable audit details; dialog/date-input mobile fixes; demo identity labels.
+- PWA: manifest (shortcuts, POST share target), icons, sw.js (no /api caching), offline.html, install card.
+- scripts/cleanup_test_accounts.py (dry-run default).
+
 ## Master Build 1 (2026-12-06) — implemented, owner to test manually (no automated tests run per owner instruction)
 - Fixed 10 Phase-1 findings: session revocation (sessions_revoked_at + Clerk revoke on reset/deactivate), ambiguous routing -> queue, admin promotion after later email verification, content-fingerprinted persistent idempotency key, station-scoped atomic updates, Unicode names/districts, optimistic concurrency (expected_status, 409), keyboard-accessible admin rows, station provisioning rollback + orphan recovery, recoverable idempotent report history.
 - Emergency system (backend/emergency.py): sos_sessions, location_updates, guardian_alerts (hashed 12h tokens, revoked on end), evidence (+ sos_audio chunks), evidence_access_logs, sos_credentials (PBKDF2 PIN); police emergency dashboard/actions/analytics; admin emergency queue/transfer/integration status.

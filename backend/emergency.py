@@ -67,7 +67,7 @@ class LocPoint(BaseModel):
 
 
 class SosStartIn(BaseModel):
-    method: Literal["button", "shake"] = "button"
+    method: Literal["button", "shake", "guardian_ai"] = "button"
     mode: Optional[Literal["normal", "silent"]] = None
     location: Optional[LocPoint] = None
 
@@ -184,7 +184,7 @@ def build_router(c):
                  "longitude": p.longitude, "accuracy": p.accuracy, "client_ts": p.client_ts, "server_ts": t} for p in points]
         await db.location_updates.insert_many(docs)
         last = {k: docs[-1][k] for k in ("latitude", "longitude", "accuracy", "client_ts", "server_ts")}
-        await db.sos_sessions.update_one({"id": s["id"]}, {"$set": {"last_location": last}, "$inc": {"location_count": len(docs)}})
+        await db.sos_sessions.update_one({"id": s["id"]}, {"$set": {"last_location": last, "conn_lost_notified": False}, "$inc": {"location_count": len(docs)}})
         if not s.get("last_location"):
             await push_event(s["id"], "location", "Live location sharing started")
 
@@ -270,7 +270,7 @@ def build_router(c):
         if not s:
             return {"session": None}
         return {"session": deep(s), "alerts": await alerts_for(s["id"]),
-                "evidence_count": await db.evidence.count_documents({"sos_id": s["id"]})}
+                "evidence_count": await db.evidence.count_documents({"sos_id": s["id"], "upload_status": "stored", "kind": "sos_audio"})}
 
     @r.get("/sos")
     async def my_sos(member: dict = Depends(c.citizen_only)):
@@ -310,18 +310,74 @@ def build_router(c):
     async def end_sos(sid: str, body: SosEndIn, member: dict = Depends(c.citizen_only)):
         s = await own_session(sid, member["user_id"])
         cred = await db.sos_credentials.find_one({"user_id": member["user_id"]})
+        if s.get("pin_locked_until") and s["pin_locked_until"] > now():
+            raise HTTPException(status_code=429, detail="Too many wrong PINs. Try again in a few minutes. The emergency is still active.")
         if cred and not pin_ok(body.pin, cred["pin_hash"]):
-            await c.audit(member, "sos_end_pin_failed", sid)
+            fails = s.get("pin_failures", 0) + 1
+            lock = {"pin_locked_until": now() + timedelta(minutes=5), "pin_failures": 0} if fails >= 5 else {"pin_failures": fails}
+            await db.sos_sessions.update_one({"id": sid}, {"$set": lock})
+            await c.audit(member, "sos_end_pin_failed", sid, {"attempt": fails})
+            if fails >= 5:
+                await push_event(sid, "pin_lock", "5 wrong SOS PIN attempts — stopping locked for 5 minutes")
             raise HTTPException(status_code=403, detail="Incorrect SOS PIN. The emergency is still active.")
         t = now()
-        res = await db.sos_sessions.update_one({"id": sid, "status": "active"}, {"$set": {"status": "ended", "ended_at": t},
+        res = await db.sos_sessions.update_one({"id": sid, "status": "active"}, {"$set": {"status": "ended", "ended_at": t, "safety_status": "unconfirmed"},
                                                "$push": {"events": ev("ended", "SOS ended by citizen — location sharing stopped, guardian links revoked", "citizen")}})
         if res.modified_count:
             await db.guardian_alerts.update_many({"sos_id": sid}, {"$set": {"revoked": True, "revoked_at": t}})
             await c.audit(member, "sos_ended", sid)
             if pu := await police_user(s.get("station_id")):
-                await c.notify(pu, "SOS ended by citizen", f"Emergency from {s['citizen_name']} was ended by the citizen.", f"/police/emergencies/{sid}")
+                await c.notify(pu, "SOS ended — safety not yet confirmed", f"{s['citizen_name']} stopped the SOS. Safety is not confirmed yet.", f"/police/emergencies/{sid}")
+            asyncio.create_task(guardian_update(s, "ended"))
         return deep(await db.sos_sessions.find_one({"id": sid}))
+
+    @r.post("/sos/{sid}/safe")
+    async def confirm_safe(sid: str, member: dict = Depends(c.citizen_only)):
+        res = await db.sos_sessions.update_one({"id": sid, "citizen_id": member["user_id"], "status": "ended"},
+                                               {"$set": {"safety_status": "confirmed", "safe_at": now()},
+                                                "$push": {"events": ev("safe", "Citizen confirmed they are safe", "citizen")}})
+        if not res.matched_count:
+            raise HTTPException(status_code=404, detail="Ended emergency not found")
+        s = await db.sos_sessions.find_one({"id": sid})
+        if pu := await police_user(s.get("station_id")):
+            await c.notify(pu, "Citizen confirmed safe", f"{s['citizen_name']} confirmed they are safe.", f"/police/emergencies/{sid}")
+        asyncio.create_task(guardian_update(s, "safe"))
+        return {"ok": True}
+
+    async def guardian_update(s: dict, kind: str):
+        """One email per guardian per kind (ended | safe | connection_lost); duplicates are skipped."""
+        flag = f"guardian_{kind}_sent"
+        claim = await db.sos_sessions.update_one({"id": s["id"], flag: {"$ne": True}}, {"$set": {flag: True}})
+        if not claim.modified_count:
+            return
+        texts = {"ended": ("SOS ended — safety not yet confirmed", "stopped their emergency SOS. They have <b>not yet confirmed</b> they are safe. Please check on them; call 112 if you are worried."),
+                 "safe": ("Confirmed safe", "confirmed in the app that they are safe."),
+                 "connection_lost": ("SOS connection lost", "has an active SOS but their phone stopped sending updates. The last known location is still shown on your private link while the SOS is active. Call 112 if you are worried.")}
+        subject, line = texts[kind]
+        sent = 0
+        for a in await db.guardian_alerts.find({"sos_id": s["id"], "status": "accepted"}).to_list(10):
+            ct = await db.emergency_contacts.find_one({"id": a["contact_id"]})
+            if not ct or not ct.get("email"):
+                continue
+            html = (f'<table role="presentation" width="100%"><tr><td style="padding:24px;font-family:Arial,sans-serif;color:#172554">'
+                    f'<h2 style="margin:0 0 12px">{escape(subject)}</h2><p>{escape(s["citizen_name"])} {line}</p>'
+                    '<p style="font-size:12px;color:#64748B">Sent by CrimeReport-AI, an independent prototype; not an official police service.</p></td></tr></table>')
+            res = await email_service.send_email(to=ct["email"], subject=f"{subject}: {s['citizen_name']} — CrimeReport-AI", html=html)
+            sent += res["status"] == "accepted"
+        await push_event(s["id"], "guardians", f"Guardian update '{subject}': {sent} email(s) accepted by provider")
+
+    async def detect_connection_loss(q: dict):
+        cutoff = now() - timedelta(seconds=120)
+        stale = await db.sos_sessions.find({**q, "status": "active", "conn_lost_notified": {"$ne": True},
+                                            "$or": [{"last_location.server_ts": {"$lt": cutoff}}, {"last_location": None, "started_at": {"$lt": cutoff}}]}).to_list(50)
+        for s in stale:
+            claim = await db.sos_sessions.update_one({"id": s["id"], "conn_lost_notified": {"$ne": True}}, {"$set": {"conn_lost_notified": True}})
+            if not claim.modified_count:
+                continue
+            await push_event(s["id"], "connection_lost", "No updates from the citizen's device for 2 minutes — showing last known location")
+            if pu := await police_user(s.get("station_id")):
+                await c.notify(pu, "SOS connection lost", f"No updates from {s['citizen_name']} for 2 minutes.", f"/police/emergencies/{s['id']}")
+            asyncio.create_task(guardian_update(s, "connection_lost"))
 
     @r.post("/sos/{sid}/audio", dependencies=[c.rate_limit("sos_audio", 60, 60)])
     async def sos_audio(sid: str, file: UploadFile = File(...), seq: int = Form(..., ge=0, le=100000),
@@ -336,10 +392,14 @@ def build_router(c):
         if ctype not in AUDIO_TYPES:
             raise HTTPException(status_code=415, detail="Unsupported audio format")
         data = await file.read(MAX_CHUNK + 1)
-        if not data or len(data) > MAX_CHUNK:
-            raise HTTPException(status_code=413, detail="Audio chunk is empty or too large")
-        doc = await store_evidence(member["user_id"], data, f"sos-{sid[:8]}-part{seq:04d}.webm", ctype, "sos_audio",
-                                   sos_id=sid, seq=seq, recorded_at=recorded_at or None, duration_ms=duration_ms)
+        if len(data) > MAX_CHUNK:
+            raise HTTPException(status_code=413, detail="Audio segment is too large")
+        if len(data) < 1000:
+            await push_event(sid, "recording_interrupted", "An audio segment contained no usable audio (microphone muted or blocked) and was not stored", "system")
+            raise HTTPException(status_code=422, detail="Audio segment contained no usable audio")
+        ext = {"audio/mp4": "m4a", "audio/x-m4a": "m4a", "audio/aac": "aac", "audio/ogg": "ogg", "audio/mpeg": "mp3", "audio/wav": "wav", "audio/x-wav": "wav"}.get(ctype, "webm")
+        doc = await store_evidence(member["user_id"], data, f"sos-{sid[:8]}-segment{seq:04d}.{ext}", ctype, "sos_audio",
+                                   sos_id=sid, seq=seq, recorded_at=recorded_at or None, duration_ms=duration_ms, format="segment")
         await db.sos_sessions.update_one({"id": sid}, {"$set": {"recording.last_chunk_at": now()}, "$inc": {"recording.chunks": 1}})
         return doc
 
@@ -442,8 +502,12 @@ def build_router(c):
 
     @r.get("/police/emergencies")
     async def police_emergencies(member: dict = Depends(c.police_only), scope: str = "active"):
+        await detect_connection_loss({"station_id": member["station"]["id"]})
         q = {"station_id": member["station"]["id"], **({"status": "active"} if scope == "active" else {})}
-        return deep(await db.sos_sessions.find(q, BRIEF).sort("started_at", -1).to_list(200))
+        docs = await db.sos_sessions.find(q, BRIEF).sort("started_at", -1).to_list(200)
+        counts = {x["_id"]: x["n"] for x in await db.evidence.aggregate([{"$match": {"sos_id": {"$in": [d["id"] for d in docs]}, "upload_status": "stored"}},
+                                                                          {"$group": {"_id": "$sos_id", "n": {"$sum": 1}}}]).to_list(200)}
+        return [{**deep(d), "evidence_count": counts.get(d["id"], 0)} for d in docs]
 
     @r.get("/police/emergencies/{sid}")
     async def police_emergency(sid: str, member: dict = Depends(c.police_only)):
@@ -466,6 +530,8 @@ def build_router(c):
             {"$set": {"response_status": body.action}, "$push": {"response_history": entry, "events": ev("response", text, "police")}})
         if not res:
             raise HTTPException(status_code=404, detail="Not found or no longer assigned to your station")
+        if body.action == "Resolved":
+            await db.sos_sessions.update_one({"id": sid}, {"$set": {"case_resolved": True}})
         if body.action == "Acknowledged":
             await db.sos_sessions.update_one({"id": sid, "acknowledged_at": None}, {"$set": {"acknowledged_at": t}})
         await c.audit(member, "emergency_response_" + body.action.lower().replace(" ", "_"), sid, {"from": res["response_status"]})
@@ -497,6 +563,7 @@ def build_router(c):
     # ---------- admin ----------
     @r.get("/admin/emergencies")
     async def admin_emergencies(member: dict = Depends(c.admin_only), queue: bool = False, active: bool = False):
+        await detect_connection_loss({})
         q = {**({"station_id": None} if queue else {}), **({"status": "active"} if active else {})}
         docs = await db.sos_sessions.find(q, {**BRIEF, "citizen_id": 0}).sort("started_at", -1).to_list(300)
         names = await c.station_names(d.get("station_id") for d in docs)

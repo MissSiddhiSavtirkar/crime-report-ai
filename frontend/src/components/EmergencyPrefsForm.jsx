@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { useApi, errMsg } from "@/lib/api";
 import { requestMotionPermission } from "@/components/sos/Shake";
+import { reverseDistrict, currentPosition } from "@/lib/geo";
 
 const Toggle = ({ icon: Icon, title, desc, checked, onChange, testid }) => (
   <label className="flex items-start justify-between gap-4 p-4 rounded-xl border bg-white">
@@ -95,6 +96,11 @@ export const EmergencyPrefsForm = ({ profile, onSaved, onSkip, saveLabel = "Save
         <p className="font-semibold text-blue-950">Emergency district</p>
         <p className="text-sm text-slate-500">Used to route SOS alerts to the responsible demo station. If empty or ambiguous, alerts go to the administrator review queue.</p>
         <Input className="h-11" value={district} onChange={(e) => setDistrict(e.target.value)} placeholder="e.g. Demoville" maxLength={80} data-testid="emergency-district-input" />
+        <Button type="button" variant="outline" className="h-11" data-testid="detect-district" onClick={async () => {
+          try { const c = await currentPosition(); const d = await reverseDistrict(c.latitude, c.longitude); if (!d) return toast.error("Could not detect a district here"); if (window.confirm(`Detected district: ${d}. Use it for SOS routing?`)) setDistrict(d); }
+          catch (e) { toast.error(e.message); }
+        }}><MapPin className="h-4 w-4 mr-2" />Detect from my location</Button>
+        <p className="text-xs text-slate-500">Uses OpenStreetMap to look up your current district. You can always type it yourself.</p>
       </div>
       <div className="flex gap-3 p-4 rounded-xl bg-blue-50 text-sm text-blue-950">
         <Info className="h-5 w-5 text-blue-600 shrink-0" />

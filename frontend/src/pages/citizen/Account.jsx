@@ -24,7 +24,7 @@ export function Profile() {
         <span className="text-xs text-slate-500 w-full">Mobile verification by SMS will be added in a later phase.</span>
       </Card>
       <Card className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3" data-testid="profile-identity">
-        <div className="flex items-center gap-3"><ScanFace className="h-6 w-6 text-blue-600" /><div><p className="font-semibold text-blue-950">Demo ID matching</p><IdentityBadge status={p.identity_status} /></div></div>
+        <div className="flex items-center gap-3"><ScanFace className="h-6 w-6 text-blue-600" /><div><p className="font-semibold text-blue-950">Demo identity information matching</p><p className="text-xs text-slate-500">Compares typed details with a fictional sample card. Not official government ID verification. Changing your name or date of birth resets it.</p><IdentityBadge status={p.identity_status} /></div></div>
         <Button asChild variant="outline" className="h-11"><Link to="/onboarding?step=2" data-testid="profile-run-id-check">Run ID check</Link></Button>
       </Card>
       <Card className="p-5 sm:p-6"><h2 className="font-bold text-blue-950 mb-4">Personal information</h2><ProfileForm profile={p} onSaved={refresh} submitLabel="Save changes" /></Card>

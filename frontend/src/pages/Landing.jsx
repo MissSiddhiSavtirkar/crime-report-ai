@@ -20,8 +20,9 @@ const FEATURES = [
   { name: "Emergency SOS", desc: "Normal and Silent SOS, Shake-to-Alert, live GPS while the app is open, PIN-protected stop.", live: true },
   { name: "Evidence Vault", desc: "Consent-based SOS audio backups and private uploads with SHA-256 integrity hashes.", live: true },
   { name: "Police emergency dashboard", desc: "Station-only live map, timeline and recorded demo response actions.", live: true },
-  { name: "Guardian AI voice assistant", desc: "Speak naturally; it helps with consent-driven actions." },
-  { name: "Cyber Shield", desc: "URL, UPI/QR, message and file checks." },
+  { name: "Guardian AI voice assistant", desc: "Real-time voice in English, Hindi, Marathi or Hinglish; prepares complaints and helps with SOS, always asking before acting.", live: true },
+  { name: "Cyber Shield", desc: "Link, QR/UPI, scam message, screenshot and file-hash checks.", live: true },
+  { name: "Installable app", desc: "Add to home screen on Android, iPhone and desktop; share suspicious links straight to Cyber Shield.", live: true },
 ];
 
 function Header() {
@@ -90,7 +91,7 @@ function Features() {
         <p className="text-sm font-semibold text-indigo-100">Guardian AI</p>
         <p className="text-2xl font-bold mt-1">Just speak. I'll help you.</p>
         <p className="text-indigo-100 mt-3 text-sm">A real-time voice assistant that will connect every safety feature and act only with your explicit permission.</p>
-        <span className="inline-block mt-5 text-xs font-semibold bg-white/15 rounded-full px-3 py-1">Coming next</span>
+        <span className="inline-block mt-5 text-xs font-semibold bg-white/15 rounded-full px-3 py-1">Available after sign-in</span>
       </Card>
       <Card className="p-6">
         <h2 className="text-base md:text-lg font-bold text-blue-950 mb-4">What works today vs. what's coming</h2>

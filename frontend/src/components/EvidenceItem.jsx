@@ -16,7 +16,7 @@ export function EvidenceItem({ e, actions }) {
   const fetchBlob = async (download) => {
     try {
       const { data } = await api.get(`/evidence/${e.id}/file`, { params: { download }, responseType: "blob" });
-      const u = URL.createObjectURL(data);
+      const u = URL.createObjectURL(new Blob([data], { type: e.content_type }));
       if (download) { const a = document.createElement("a"); a.href = u; a.download = e.original_filename; a.click(); setTimeout(() => URL.revokeObjectURL(u), 2000); }
       else setUrl(u);
     } catch (err) { toast.error(errMsg(err)); }
@@ -28,7 +28,7 @@ export function EvidenceItem({ e, actions }) {
           <Icon className="h-5 w-5 text-blue-600 shrink-0 mt-0.5" />
           <div className="min-w-0">
             <p className="font-semibold text-blue-950 truncate">{e.original_filename}</p>
-            <p className="text-xs text-slate-500">{e.kind === "sos_audio" ? `SOS audio segment #${e.seq}` : "Uploaded file"} · {kb(e.size)} · {fmtDate(e.recorded_at || e.created_at)}</p>
+            <p className="text-xs text-slate-500">{e.kind === "sos_audio" ? `SOS audio${e.duration_ms ? ` · ${Math.round(e.duration_ms / 1000)}s` : ""}` : "Uploaded file"} · {kb(e.size)} · {fmtDate(e.recorded_at || e.created_at)} · {e.upload_status === "stored" ? "Stored securely" : e.upload_status}{e.sos_id ? " · linked to an SOS session" : ""}</p>
             <p className="text-[11px] text-slate-400 break-all flex items-center gap-1"><ShieldCheck className="h-3 w-3 shrink-0" />SHA-256 {e.sha256}</p>
           </div>
         </div>
@@ -40,7 +40,7 @@ export function EvidenceItem({ e, actions }) {
           {actions}
         </div>
       </div>
-      {url && type === "audio" && <audio controls src={url} className="w-full" data-testid="evidence-audio" />}
+      {url && type === "audio" && <audio controls preload="metadata" src={url} className="w-full" data-testid="evidence-audio" onError={() => toast.error("This browser can't play this recording format. Use Download and open it in a media player.")} />}
       {url && type === "video" && <video controls src={url} className="w-full max-h-80 rounded-lg" />}
       {url && type === "image" && <img src={url} alt={e.original_filename} className="max-h-80 rounded-lg" />}
     </div>

@@ -26,11 +26,16 @@ import PoliceDashboard from "@/pages/police/PoliceDashboard";
 import PoliceReportDetail from "@/pages/police/PoliceReportDetail";
 import AdminPage from "@/pages/admin/AdminPage";
 
-const GuardianAi = () => (
+import GuardianAIPage from "@/pages/citizen/GuardianAI";
+import CyberShieldPage from "@/pages/citizen/CyberShield";
+import ShareTarget from "@/pages/ShareTarget";
+const GuardianAi = GuardianAIPage;
+const CyberShield = CyberShieldPage;
+const _Unused = () => (
   <PlannedPage title="Guardian AI" icon={Mic} tone="indigo" phase={3} intro="Talk to Guardian AI — Just speak. I'll help you. A real-time, multilingual voice assistant is coming in Phase 3."
     points={["Natural voice-to-voice conversation in your language", "Helps you prepare a crime report by asking simple questions", "Reads the report back and submits only with your explicit permission", "Connects with SOS and Cyber Shield features"]} />
 );
-const CyberShield = () => (
+const _Unused2 = () => (
   <PlannedPage title="Cyber Shield" icon={ShieldCheck} tone="emerald" phase={4} intro="Check suspicious links, UPI IDs, QR codes, messages and files before you trust them."
     points={["URL reputation checks", "UPI and QR code decoding", "Scam message and screenshot analysis", "Turn a scan result into a cyber fraud report"]} />
 );
@@ -46,6 +51,7 @@ function App() {
           <Route path="/privacy" element={<Privacy />} />
           <Route path="/help" element={<EmergencyHelp />} />
           <Route path="/track/:token" element={<TrackPage />} />
+          <Route path="/share-target" element={<ShareTarget />} />
           <Route path="/sign-in/*" element={<AuthPage variant="citizen" />} />
           <Route path="/sign-up/*" element={<AuthPage variant="signup" />} />
           <Route path="/police/login/*" element={<AuthPage variant="police" />} />

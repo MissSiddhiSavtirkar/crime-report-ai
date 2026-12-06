@@ -107,6 +107,7 @@ export const IdentityCheck = ({ profile, onStatus, onEditDetails }) => {
       {res && (
         <Card className="p-5" data-testid="id-results">
           <p className="font-semibold text-blue-950 mb-2">Comparison result</p>
+          <p className="text-xs text-slate-500 mb-2">Demo identity information matching only — this is not official government identity authentication.</p>
           <ResultRow label="Full name" testid="id-result-name" registered={res.result.registered_name} extracted={res.result.extracted_name} ok={res.result.name_match} />
           <ResultRow label="Date of birth" testid="id-result-dob" registered={res.result.registered_dob} extracted={res.result.extracted_dob} ok={res.result.dob_match} />
           <p className="text-xs text-slate-500 mt-3">This demo only compares text. It does not prove a document is genuine or belongs to you, and it is not government verification.</p>

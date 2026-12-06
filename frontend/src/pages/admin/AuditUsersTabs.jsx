@@ -4,6 +4,9 @@ import { Card, NativeSelect, Empty, Pill } from "@/components/common";
 import { useApi, errMsg, fmtDate } from "@/lib/api";
 import { useMe } from "@/context/MeContext";
 
+const LABELS = { from: "From", to: "To", station_id: "Station", routing: "Routing", mode: "Mode", method: "Triggered by", decision: "Decision", email: "Email", attempt: "Attempt", agent: "Result" };
+const describe = (d) => Object.entries(d || {}).filter(([, v]) => v !== null && v !== "").map(([k, v]) => `${LABELS[k] || k.replace(/_/g, " ")}: ${typeof v === "string" && v.length > 20 && /^[0-9a-f-]{20,}$/.test(v) ? v.slice(0, 8) : String(v)}`).join(" · ");
+
 export function AuditTab() {
   const api = useApi();
   const [rows, setRows] = useState(null);
@@ -28,7 +31,7 @@ export function AuditTab() {
             <td className="px-4 py-3 font-semibold text-blue-950 whitespace-nowrap">{a.action.replace(/_/g, " ")}</td>
             <td className="px-4 py-3 whitespace-nowrap">{a.target}</td>
             <td className="px-4 py-3 whitespace-nowrap">{a.actor_role}{a.actor_email ? ` · ${a.actor_email}` : ""}</td>
-            <td className="px-4 py-3 text-xs text-slate-500 break-all">{Object.keys(a.details || {}).length ? JSON.stringify(a.details) : ""}</td>
+            <td className="px-4 py-3 text-xs text-slate-500 break-words">{describe(a.details)}</td>
           </tr>))}</tbody>
       </table></div>
       {rows?.length === 0 && <Empty title="No audit events yet" />}

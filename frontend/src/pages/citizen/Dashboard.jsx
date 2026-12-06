@@ -1,11 +1,12 @@
 import { Link } from "react-router-dom";
 import { Siren, Mic, FilePlus2, ShieldCheck, FileText, Archive, Users, Phone, ChevronRight, Settings2, ScanFace } from "lucide-react";
 import { Card, PlannedBadge, IdentityBadge } from "@/components/common";
+import { InstallCard } from "@/components/InstallCard";
 import { useMe } from "@/context/MeContext";
 
 const QUICK = [
   { to: "/citizen/report/new", label: "Report Crime", icon: FilePlus2, cls: "text-blue-600 bg-blue-50" },
-  { to: "/citizen/cyber-shield", label: "Cyber Shield", icon: ShieldCheck, cls: "text-emerald-600 bg-emerald-50", phase: 4 },
+  { to: "/citizen/cyber-shield", label: "Cyber Shield", icon: ShieldCheck, cls: "text-emerald-600 bg-emerald-50" },
   { to: "/citizen/reports", label: "My Reports", icon: FileText, cls: "text-blue-600 bg-blue-50" },
   { to: "/citizen/evidence", label: "Evidence Vault", icon: Archive, cls: "text-blue-600 bg-blue-50" },
   { to: "/citizen/guardians", label: "My Guardians", icon: Users, cls: "text-blue-600 bg-blue-50" },
@@ -39,7 +40,7 @@ const GuardianAiCard = () => (
         <div>
           <p className="text-lg font-bold">Talk to Guardian AI</p>
           <p className="text-indigo-100">Just speak. I'll help you.</p>
-          <span className="inline-block mt-2 text-xs font-semibold bg-white/15 rounded-full px-2.5 py-0.5">Planned · Phase 3</span>
+          <span className="inline-block mt-2 text-xs font-semibold bg-white/15 rounded-full px-2.5 py-0.5">Voice · English, हिंदी, मराठी</span>
         </div>
       </div>
     </Card>
@@ -82,6 +83,7 @@ export default function Dashboard() {
           <Link to="/citizen/sos/settings" className="text-sm font-semibold text-blue-600" data-testid="finish-setup-link">Set up now →</Link>
         </Card>
       )}
+      <InstallCard />
     </div>
   );
 }

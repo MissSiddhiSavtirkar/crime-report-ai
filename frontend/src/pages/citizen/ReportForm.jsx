@@ -8,6 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Card, Field, NativeSelect, PageTitle } from "@/components/common";
 import { CATEGORIES, DISTRICT_HINT } from "@/lib/constants";
 import { useApi, errMsg } from "@/lib/api";
+import { reverseDistrict } from "@/lib/geo";
 
 const EMPTY = { category: "", title: "", description: "", incident_date: "", incident_time: "", address: "", district: "", latitude: null, longitude: null, additional_details: "", evidence_ids: [], sos_id: null };
 const IDEM_STORE = "cr-report-idem";
@@ -66,9 +67,13 @@ function FormFields({ f, set, errors, locate, locating }) {
       <div className="rounded-xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="text-sm"><p className="font-semibold text-blue-950">GPS location (optional)</p>
           <p className="text-slate-500" data-testid="report-gps-value">{f.latitude != null ? `${f.latitude.toFixed(5)}, ${f.longitude.toFixed(5)}` : "Not added. Use this only if you are at the incident location."}</p></div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button type="button" variant="outline" className="h-11" onClick={locate} disabled={locating} data-testid="report-use-location">{locating ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <LocateFixed className="h-4 w-4 mr-2" />}Use my location</Button>
           {f.latitude != null && <Button type="button" variant="ghost" className="h-11" onClick={() => set("coords")(null)} data-testid="report-clear-location">Clear</Button>}
+          {f.latitude != null && <Button type="button" variant="outline" className="h-11" data-testid="report-detect-district" onClick={async () => {
+            try { const d = await reverseDistrict(f.latitude, f.longitude); if (!d) return toast.error("Could not detect a district"); if (window.confirm(`Detected district: ${d}. Use it as the INCIDENT district? Choose Cancel if the incident happened elsewhere.`)) set("district")({ target: { value: d } }); }
+            catch (e) { toast.error(e.message); }
+          }}>Detect district</Button>}
         </div>
       </div>
       <Field label="Additional details (optional)" htmlFor="additional_details" hint="Suspect description, vehicle number, witnesses, items lost…">
@@ -123,6 +128,15 @@ export default function ReportForm() {
 
   useEffect(() => {
     api.get("/evidence").then(({ data }) => setMyEvidence(data.filter((x) => !x.report_id && x.upload_status === "stored"))).catch(() => {});
+    const scanId = params.get("scan");
+    if (scanId && !draftId) {
+      api.get(`/cyber/history/${scanId}`).then(({ data: s }) => {
+        const r = s.result;
+        setF((cur) => ({ ...cur, category: "Cyber fraud", title: cur.title || `Suspicious ${s.kind === "qr" ? "QR/UPI code" : s.kind} reported via Cyber Shield`.slice(0, 120),
+          additional_details: cur.additional_details || `Cyber Shield result (${s.status}) on ${new Date(s.created_at).toLocaleString()}: ${s.summary}. ${r.explanation || (r.warnings || []).join("; ")}`.slice(0, 2000) }));
+        toast.success("Pre-filled from your Cyber Shield scan. Describe what happened and review before submitting.");
+      }).catch((e) => toast.error(errMsg(e)));
+    }
     const sosId = params.get("sos");
     if (!sosId || draftId) return;
     api.get(`/sos/${sosId}`).then(({ data: s }) => {

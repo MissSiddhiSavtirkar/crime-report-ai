@@ -8,11 +8,11 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { Card, HelplineCards, Pill } from "@/components/common";
 import { MapView, isStale } from "@/components/MapView";
 import { useSos } from "@/components/sos/SosProvider";
-import { errMsg, fmtDate } from "@/lib/api";
+import { errMsg, fmtDate, useApi } from "@/lib/api";
 
 const ALERT_LABEL = { queued: "Queued", accepted: "Accepted by email provider (delivery not confirmed)", failed: "Failed", unavailable: "Unavailable" };
 const GEO_LABEL = { idle: "Off", waiting: "Waiting for GPS…", watching: "Sharing live", denied: "Permission denied", unavailable: "Unavailable", unsupported: "Not supported" };
-const REC_LABEL = { off: "Off (not enabled)", recording: "Recording", stopped: "Stopped", denied: "Microphone unavailable", unsupported: "Not supported" };
+const REC_LABEL = { off: "Off (not enabled)", recording: "Recording", stopped: "Stopped", denied: "Microphone unavailable", unsupported: "Not supported", interrupted: "Interrupted by the system" };
 
 function HoldButton({ onFire, busy }) {
   const [p, setP] = useState(0);
@@ -74,6 +74,23 @@ function ActivePanel({ sos }) {
   const dur = useDuration(s.started_at);
   const loc = s.last_location;
   const silent = s.mode === "silent";
+  const [details, setDetails] = useState(!silent);
+  if (silent && !details) {
+    return (
+      <Card className="p-4 space-y-3" data-testid="sos-silent-panel">
+        <p className="font-semibold text-blue-950">Protected mode on · {dur}</p>
+        <p className="text-sm text-slate-600">Location: {s.share_location ? GEO_LABEL[geo] : "off"} · Recording: {rec.state === "recording" ? "on" : "off"} · Station: {s.response_status}</p>
+        {!online && <p className="text-sm text-red-700">Offline — updates not sent.</p>}
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" className="h-11" onClick={() => setDetails(true)} data-testid="sos-silent-details">Details</Button>
+          {rec.state === "recording" && <Button variant="outline" className="h-11" onClick={() => stopRecording("consent_withdrawn")}>Stop recording</Button>}
+          <Button variant="outline" className="h-11" onClick={() => setEndOpen(true)} data-testid="sos-stop-button">Stop</Button>
+        </div>
+        <p className="text-xs text-slate-500">You can keep using the app normally; protection continues while it stays open.</p>
+        <EndDialog open={endOpen} onClose={() => setEndOpen(false)} needPin={!!prefs.has_sos_pin} onEnd={async (pin) => { await end(pin); }} />
+      </Card>
+    );
+  }
   return (
     <div className="space-y-4" data-testid="sos-active-panel">
       <Card className={`p-5 ${silent ? "" : "border-red-300 bg-red-50"}`}>
@@ -92,7 +109,7 @@ function ActivePanel({ sos }) {
         <Row icon={Building2} label="Demo police acknowledgment" testid="sos-police" value={<>{s.response_status}<span className="block text-xs font-normal text-slate-500">{s.station_id ? "Assigned to a demo station" : "In administrator review queue"} · recorded demo actions, not real dispatch</span></>} />
         <Row icon={Users} label="Guardian notifications" testid="sos-guardians" value={alerts.length ? <ul className="space-y-1">{alerts.map((a) => <li key={a.id} className="text-sm">{a.contact_name}: <span className="font-normal">{ALERT_LABEL[a.status]}{a.error ? ` — ${a.error}` : ""}</span></li>)}</ul> : "Processing / none configured"} />
         <Row icon={Mic} label="Emergency audio recording" testid="sos-recording" value={<div className="flex flex-wrap items-center gap-2">{s.audio_opt_in && prefs.audio_opt_in ? REC_LABEL[rec.state] : REC_LABEL.off}{rec.state === "recording" && <><Pill className="bg-red-100 text-red-700">● REC</Pill><Button variant="outline" className="h-9" onClick={() => stopRecording("consent_withdrawn")} data-testid="sos-stop-recording">Stop recording</Button></>}</div>} />
-        <Row icon={CloudUpload} label="Evidence backup" testid="sos-backup" value={`${rec.uploaded} audio segment(s) backed up${rec.pending ? `, ${rec.pending} waiting to upload` : ""}`} />
+        <Row icon={CloudUpload} label="Evidence backup" testid="sos-backup" value={`${rec.uploaded} audio segment(s) stored on the server${rec.pending ? `, ${rec.pending} waiting to upload` : ""}`} />
       </Card>
       {!silent && loc && <MapView points={[loc]} height={240} />}
       <HelplineCards dense />
@@ -108,16 +125,19 @@ export default function SosPage() {
   const sos = useSos();
   const [busy, setBusy] = useState(false);
   const [lastEnded, setLastEnded] = useState(null);
-  const fire = async () => { setBusy(true); const r = await sos.start("button"); setBusy(false); if (r) setLastEnded(null); };
+  const [safe, setSafe] = useState(false);
+  const api = useApi();
+  const confirmSafe = async () => { try { await api.post(`/sos/${lastEnded.id}/safe`); setSafe(true); toast.success("Thanks — marked as safe"); } catch (e) { toast.error(errMsg(e)); } };
+  const fire = async () => { setBusy(true); const r = await sos.start("button"); setBusy(false); if (r) { setLastEnded(null); setSafe(false); } };
   if (sos.session) return <div className="max-w-3xl"><ActivePanel sos={{ ...sos, end: async (pin) => setLastEnded(await sos.end(pin)) }} /></div>;
   return (
     <div className="max-w-3xl space-y-5" data-testid="sos-page">
       <div className="flex items-center justify-between gap-3"><h1 className="text-2xl sm:text-3xl font-bold text-blue-950">Emergency SOS</h1>
         <Button asChild variant="outline" className="h-11"><Link to="/citizen/sos/settings" data-testid="sos-settings-link"><Settings2 className="h-4 w-4 mr-2" />Settings</Link></Button></div>
-      {lastEnded && <Card className="p-5 bg-emerald-50 border-emerald-200" data-testid="sos-ended-card">
+      {lastEnded && <Card className="p-5 bg-amber-50 border-amber-200" data-testid="sos-ended-card">
         <p className="font-bold text-blue-950">Emergency ended at {fmtDate(lastEnded.ended_at)}</p>
-        <p className="text-sm text-slate-600 mb-3">Your timeline, location history and recordings are kept in the Evidence Vault.</p>
-        <div className="flex flex-wrap gap-2"><Button asChild className="h-11 bg-blue-600 hover:bg-blue-700"><Link to={`/citizen/report/new?sos=${lastEnded.id}`} data-testid="sos-prepare-report"><FilePlus2 className="h-4 w-4 mr-2" />Prepare a crime report</Link></Button>
+        <p className="text-sm text-slate-600 mb-3">{safe ? "You confirmed you are safe. Your station and guardians were updated." : "Safety not yet confirmed. Tap below when you are safe so your station and guardians know."} Your timeline, location history and recordings are kept in the Evidence Vault.</p>
+        <div className="flex flex-wrap gap-2">{!safe && <Button className="h-11 bg-emerald-600 hover:bg-emerald-700" onClick={confirmSafe} data-testid="sos-confirm-safe">I'm safe</Button>}<Button asChild className="h-11 bg-blue-600 hover:bg-blue-700"><Link to={`/citizen/report/new?sos=${lastEnded.id}`} data-testid="sos-prepare-report"><FilePlus2 className="h-4 w-4 mr-2" />Prepare a crime report</Link></Button>
           <Button asChild variant="outline" className="h-11"><Link to="/citizen/evidence" data-testid="sos-open-vault">Open Evidence Vault</Link></Button></div></Card>}
       <Card className="p-6 flex flex-col items-center text-center gap-4">
         <HoldButton onFire={fire} busy={busy} />

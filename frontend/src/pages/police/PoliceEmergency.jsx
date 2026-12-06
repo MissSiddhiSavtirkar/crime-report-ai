@@ -14,7 +14,11 @@ const ACTIONS = ["Acknowledged", "Response assigned", "Dispatched", "Arrived", "
 const ago = (iso) => (iso ? `${Math.max(0, Math.round((Date.now() - new Date(iso)) / 1000))}s ago` : "no location yet");
 
 export const ConnBadge = ({ s }) => {
-  if (s.status !== "active") return <Pill className="bg-slate-100 text-slate-700">Ended</Pill>;
+  if (s.status !== "active") {
+    if (s.case_resolved) return <Pill className="bg-emerald-50 text-emerald-700">Case resolved</Pill>;
+    return s.safety_status === "confirmed" ? <Pill className="bg-emerald-50 text-emerald-700">Ended · safety confirmed</Pill>
+      : <Pill className="bg-amber-50 text-amber-700">Ended · safety unconfirmed</Pill>;
+  }
   const t = s.last_location?.server_ts;
   if (!t) return <Pill className="bg-amber-50 text-amber-700">Awaiting location</Pill>;
   return isStale(t, 90) ? <Pill className="bg-red-50 text-red-700"><WifiOff className="h-3 w-3" />Connection lost · last known</Pill> : <Pill className="bg-emerald-50 text-emerald-700">Live</Pill>;
@@ -30,7 +34,7 @@ export function EmergencyPanel({ rows, base = "/police/emergencies" }) {
         {rows?.map((s) => (
           <Link key={s.id} to={`${base}/${s.id}`} data-testid="emergency-row" className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-xl border hover:border-red-300 bg-white">
             <div><p className="font-semibold text-blue-950">{s.citizen_name} · <span className="capitalize">{s.mode}</span> SOS</p>
-              <p className="text-xs text-slate-500">Activated {fmtDate(s.started_at)} via {s.method} · location {ago(s.last_location?.server_ts)}</p></div>
+              <p className="text-xs text-slate-500">Activated {fmtDate(s.started_at)} via {s.method} · location {ago(s.last_location?.server_ts)} · {s.evidence_count ?? 0} evidence item(s)</p></div>
             <div className="flex gap-2 items-center"><ConnBadge s={s} /><Pill className="bg-blue-50 text-blue-700">{s.response_status}</Pill></div>
           </Link>
         ))}
@@ -91,6 +95,7 @@ export default function PoliceEmergency() {
       <Card className="p-5 border-red-200">
         <p className="text-xl font-bold text-red-700">{s.mode === "silent" ? "Silent" : "Normal"} SOS · {s.status === "active" ? "ACTIVE" : `Ended ${fmtDate(s.ended_at)}`}</p>
         <p className="text-sm text-slate-600">Activated {fmtDate(s.started_at)} via {s.method} · Current response: <b data-testid="emergency-response-status">{s.response_status}</b></p>
+        <div className="mt-2"><ConnBadge s={s} /></div>
       </Card>
       <div className="grid lg:grid-cols-[1.5fr_1fr] gap-4 items-start">
         <div className="space-y-4">

@@ -30,12 +30,12 @@ export function SosProvider({ children }) {
     while (st.queue.length && navigator.onLine) {
       const c = st.queue[0];
       const fd = new FormData();
-      fd.append("file", c.blob, `part${c.seq}.webm`);
+      fd.append("file", c.blob, `segment${c.seq}.${c.blob.type.includes("mp4") ? "m4a" : c.blob.type.includes("ogg") ? "ogg" : "webm"}`);
       fd.append("seq", c.seq);
       fd.append("recorded_at", c.at);
       fd.append("duration_ms", c.ms);
       try { await api.post(`/sos/${st.sid}/audio`, fd); st.queue.shift(); setRec((r) => ({ ...r, uploaded: r.uploaded + 1, pending: st.queue.length })); }
-      catch (e) { if (e?.response && e.response.status < 500 && e.response.status !== 429) st.queue.shift(); break; }
+      catch (e) { if (e?.response && e.response.status < 500 && e.response.status !== 429) { st.queue.shift(); setRec((r) => ({ ...r, pending: st.queue.length })); } else break; }
     }
     st.uploading = false;
   }, [api]);
@@ -50,40 +50,61 @@ export function SosProvider({ children }) {
 
   const stopRecording = useCallback((reason = "recording_stopped") => {
     const st = s.current;
+    st.recording = false;
+    clearTimeout(st.segTimer);
     if (st.recorder && st.recorder.state !== "inactive") st.recorder.stop();
-    st.stream?.getTracks().forEach((t) => t.stop());
-    st.recorder = null; st.stream = null;
+    else st.stream?.getTracks().forEach((t) => t.stop());
+    st.recorder = null;
     setRec((r) => (r.state === "recording" ? { ...r, state: "stopped" } : r));
     if (st.sid) post("/event", { type: reason });
   }, [post]);
 
   const startRecording = useCallback(async () => {
     const st = s.current;
-    if (st.recorder || !window.MediaRecorder || !navigator.mediaDevices?.getUserMedia) {
-      if (!window.MediaRecorder) { setRec((r) => ({ ...r, state: "unsupported" })); post("/event", { type: "recording_failed", detail: "Browser does not support recording" }); }
+    if (st.recording) return;
+    if (!window.MediaRecorder || !navigator.mediaDevices?.getUserMedia) {
+      setRec((r) => ({ ...r, state: "unsupported" }));
+      post("/event", { type: "recording_failed", detail: "This browser cannot record audio" });
       return;
     }
     try {
-      st.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"].find((m) => MediaRecorder.isTypeSupported?.(m));
-      const recorder = new MediaRecorder(st.stream, mime ? { mimeType: mime } : undefined);
-      let last = Date.now();
-      recorder.ondataavailable = (e) => {
-        if (!e.data?.size) return;
-        const at = new Date(last).toISOString();
-        const ms = Date.now() - last;
-        last = Date.now();
-        if (st.queue.length >= MAX_CHUNKS) { st.queue.shift(); post("/event", { type: "recording_interrupted", detail: "Offline buffer full; oldest unsent segment dropped" }); }
-        st.queue.push({ blob: e.data, seq: st.seq++, at, ms });
-        setRec((r) => ({ ...r, pending: st.queue.length }));
-        flushAudio();
+      st.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"].find((m) => MediaRecorder.isTypeSupported?.(m)) || "";
+      const track = st.stream.getAudioTracks()[0];
+      if (track) {
+        track.onended = () => { if (st.recording) { post("/event", { type: "recording_interrupted", detail: "Microphone was released by the system" }); setRec((r) => ({ ...r, state: "interrupted" })); } };
+        track.onmute = () => st.recording && post("/event", { type: "recording_interrupted", detail: "Microphone muted by the system" });
+      }
+      st.recording = true;
+      // Each 15s segment is a separate, complete recording, so every file plays on its own.
+      const segment = () => {
+        if (!st.recording || !st.stream) return;
+        const recorder = new MediaRecorder(st.stream, mime ? { mimeType: mime } : undefined);
+        const parts = [];
+        const t0 = Date.now();
+        recorder.ondataavailable = (e) => { if (e.data?.size) parts.push(e.data); };
+        recorder.onstop = () => {
+          const type = (recorder.mimeType || mime || "audio/webm").split(";")[0];
+          const blob = new Blob(parts, { type });
+          if (blob.size >= 1000) {
+            if (st.queue.length >= MAX_CHUNKS) { st.queue.shift(); post("/event", { type: "recording_interrupted", detail: "Offline buffer full; oldest unsent segment dropped" }); }
+            st.queue.push({ blob, seq: Math.max(0, Math.floor((t0 - st.startedAt) / 1000)), at: new Date(t0).toISOString(), ms: Date.now() - t0 });
+            setRec((r) => ({ ...r, pending: st.queue.length }));
+            flushAudio();
+          }
+          if (st.recording) segment();
+          else st.stream?.getTracks().forEach((t) => t.stop());
+        };
+        recorder.onerror = () => post("/event", { type: "recording_interrupted" });
+        recorder.start(1000);
+        st.recorder = recorder;
+        st.segTimer = setTimeout(() => recorder.state === "recording" && recorder.stop(), 15000);
       };
-      recorder.onerror = () => post("/event", { type: "recording_interrupted" });
-      recorder.start(10000);
-      st.recorder = recorder;
+      segment();
       setRec((r) => ({ ...r, state: "recording" }));
-      post("/event", { type: "recording_started" });
+      post("/event", { type: "recording_started", detail: mime || "browser default format" });
     } catch (err) {
+      st.recording = false;
       setRec((r) => ({ ...r, state: "denied" }));
       post("/event", { type: "recording_failed", detail: err?.name === "NotAllowedError" ? "Microphone permission denied" : "Microphone unavailable" });
     }
@@ -111,11 +132,12 @@ export function SosProvider({ children }) {
     if (st.watch !== null) navigator.geolocation.clearWatch(st.watch);
     st.watch = null;
     setGeo("idle");
-    if (st.recorder) stopRecording("recording_stopped");
+    if (st.recording) stopRecording("recording_stopped");
   }, [stopRecording]);
 
   const engage = useCallback((sess) => {
     s.current.sid = sess.id;
+    s.current.startedAt = new Date(sess.started_at).getTime();
     if (sess.share_location) startLocation();
     if (sess.audio_opt_in && prefs.audio_opt_in) startRecording();
   }, [startLocation, startRecording, prefs.audio_opt_in]);
@@ -125,6 +147,7 @@ export function SosProvider({ children }) {
       const { data } = await api.get("/sos/active");
       setSession(data.session);
       setAlerts(data.alerts || []);
+      if (data.session) setRec((r) => ({ ...r, uploaded: data.evidence_count || 0 }));
       if (data.session && !s.current.sid) engage(data.session);
       if (!data.session && s.current.sid) { stopEngines(); s.current.sid = null; }
     } catch { /* keep state; next poll retries */ }
@@ -146,7 +169,7 @@ export function SosProvider({ children }) {
     const { data } = await api.post(`/sos/${sid}/end`, { pin: pin || null });
     stopEngines();
     await flushPoints();
-    setTimeout(async () => { await flushAudio(); s.current.sid = null; }, 1500);
+    setTimeout(async () => { await flushAudio(); s.current.sid = null; }, 4000);
     setSession(null);
     setAlerts([]);
     return data;
