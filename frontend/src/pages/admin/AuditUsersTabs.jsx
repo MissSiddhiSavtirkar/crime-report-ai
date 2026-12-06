@@ -7,8 +7,18 @@ import { useMe } from "@/context/MeContext";
 export function AuditTab() {
   const api = useApi();
   const [rows, setRows] = useState(null);
-  useEffect(() => { api.get("/admin/audit-logs").then(({ data }) => setRows(data)).catch((e) => toast.error(errMsg(e))); }, [api]);
+  const [ev, setEv] = useState([]);
+  useEffect(() => {
+    api.get("/admin/audit-logs").then(({ data }) => setRows(data)).catch((e) => toast.error(errMsg(e)));
+    api.get("/admin/evidence-access-logs").then(({ data }) => setEv(data)).catch(() => {});
+  }, [api]);
   return (
+    <div className="space-y-4">
+    <Card className="p-4" data-testid="admin-evidence-logs">
+      <p className="font-bold text-blue-950 mb-2">Evidence access log</p>
+      {ev.length === 0 ? <p className="text-sm text-slate-500">No evidence has been opened yet.</p> : (
+        <ul className="text-sm space-y-1 max-h-60 overflow-y-auto">{ev.map((l) => <li key={l.id}><span className="text-slate-500">{fmtDate(l.created_at)}</span> — {l.actor_role} {l.actor_email} {l.action} evidence {l.evidence_id.slice(0, 8)}</li>)}</ul>)}
+    </Card>
     <Card className="overflow-hidden" data-testid="admin-audit"><div className="overflow-x-auto">
       <table className="w-full text-sm">
         <thead className="bg-slate-50 text-left text-slate-500"><tr>{["Time", "Action", "Target", "Actor", "Details"].map((h) => <th key={h} className="px-4 py-3 font-semibold whitespace-nowrap">{h}</th>)}</tr></thead>
@@ -23,6 +33,7 @@ export function AuditTab() {
       </table></div>
       {rows?.length === 0 && <Empty title="No audit events yet" />}
     </Card>
+    </div>
   );
 }
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Users, Building2, FileText, Inbox, ScanFace, ScrollText, UserCog } from "lucide-react";
+import { Users, Building2, FileText, Inbox, ScanFace, ScrollText, UserCog, Siren } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card } from "@/components/common";
 import { useApi, errMsg } from "@/lib/api";
@@ -8,6 +8,7 @@ import StationsTab from "@/pages/admin/StationsTab";
 import ReportsTab from "@/pages/admin/ReportsTab";
 import CitizensTab from "@/pages/admin/CitizensTab";
 import { AuditTab, UsersTab } from "@/pages/admin/AuditUsersTabs";
+import EmergenciesTab from "@/pages/admin/EmergenciesTab";
 
 const Stat = ({ label, value, icon: Icon, testid }) => (
   <Card className="p-4" data-testid={testid}>
@@ -19,7 +20,7 @@ const Stat = ({ label, value, icon: Icon, testid }) => (
 export default function AdminPage() {
   const api = useApi();
   const [ov, setOv] = useState(null);
-  const [tab, setTab] = useState("stations");
+  const [tab, setTab] = useState("emergencies");
   const [reportFilter, setReportFilter] = useState("");
   const loadOv = useCallback(() => api.get("/admin/overview").then(({ data }) => setOv(data)).catch((e) => toast.error(errMsg(e))), [api]);
   useEffect(() => { loadOv(); }, [loadOv]);
@@ -39,12 +40,14 @@ export default function AdminPage() {
       </div>
       <Tabs value={tab} onValueChange={setTab}>
         <div className="overflow-x-auto"><TabsList className="h-11">
+          <TabsTrigger value="emergencies" className="h-9" data-testid="admin-tab-emergencies"><Siren className="h-4 w-4 mr-1.5" />Emergencies</TabsTrigger>
           <TabsTrigger value="stations" className="h-9" data-testid="admin-tab-stations"><Building2 className="h-4 w-4 mr-1.5" />Stations</TabsTrigger>
           <TabsTrigger value="reports" className="h-9" data-testid="admin-tab-reports"><FileText className="h-4 w-4 mr-1.5" />Reports</TabsTrigger>
           <TabsTrigger value="citizens" className="h-9" data-testid="admin-tab-citizens"><Users className="h-4 w-4 mr-1.5" />Citizens</TabsTrigger>
           <TabsTrigger value="audit" className="h-9" data-testid="admin-tab-audit"><ScrollText className="h-4 w-4 mr-1.5" />Audit log</TabsTrigger>
           <TabsTrigger value="users" className="h-9" data-testid="admin-tab-users"><UserCog className="h-4 w-4 mr-1.5" />Users</TabsTrigger>
         </TabsList></div>
+        <TabsContent value="emergencies" className="mt-4"><EmergenciesTab /></TabsContent>
         <TabsContent value="stations" className="mt-4"><StationsTab onChanged={loadOv} onViewReports={viewStationReports} /></TabsContent>
         <TabsContent value="reports" className="mt-4"><ReportsTab filter={reportFilter} setFilter={setReportFilter} onChanged={loadOv} /></TabsContent>
         <TabsContent value="citizens" className="mt-4"><CitizensTab onChanged={loadOv} /></TabsContent>

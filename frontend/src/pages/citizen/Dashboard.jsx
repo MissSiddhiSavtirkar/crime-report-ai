@@ -7,7 +7,7 @@ const QUICK = [
   { to: "/citizen/report/new", label: "Report Crime", icon: FilePlus2, cls: "text-blue-600 bg-blue-50" },
   { to: "/citizen/cyber-shield", label: "Cyber Shield", icon: ShieldCheck, cls: "text-emerald-600 bg-emerald-50", phase: 4 },
   { to: "/citizen/reports", label: "My Reports", icon: FileText, cls: "text-blue-600 bg-blue-50" },
-  { to: "/citizen/evidence", label: "Evidence Vault", icon: Archive, cls: "text-slate-600 bg-slate-100", phase: 2 },
+  { to: "/citizen/evidence", label: "Evidence Vault", icon: Archive, cls: "text-blue-600 bg-blue-50" },
   { to: "/citizen/guardians", label: "My Guardians", icon: Users, cls: "text-blue-600 bg-blue-50" },
   { to: "/citizen/help", label: "Emergency Help", icon: Phone, cls: "text-red-600 bg-red-50" },
 ];
@@ -16,17 +16,15 @@ function SosCard({ profile }) {
   return (
     <Card className="p-5 sm:p-6 border-red-100" data-testid="sos-card">
       <div className="flex flex-col sm:flex-row items-center gap-6">
-        <div className="relative">
-          <button disabled aria-disabled="true" data-testid="sos-button"
-            className="h-36 w-36 rounded-full bg-red-600/90 text-white flex flex-col items-center justify-center shadow-[0_0_0_10px_rgba(220,38,38,0.08)] cursor-not-allowed">
-            <Siren className="h-10 w-10" /><span className="text-2xl font-extrabold mt-1">SOS</span>
-          </button>
-        </div>
+        <Link to="/citizen/sos" data-testid="sos-button" aria-label="Open Emergency SOS"
+          className="h-36 w-36 shrink-0 rounded-full bg-red-600 text-white flex flex-col items-center justify-center shadow-[0_0_0_10px_rgba(220,38,38,0.1)] hover:bg-red-700 transition-colors">
+          <Siren className="h-10 w-10" /><span className="text-2xl font-extrabold mt-1">SOS</span>
+        </Link>
         <div className="flex-1 text-center sm:text-left">
-          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 mb-1"><h2 className="text-xl font-bold text-blue-950">Emergency SOS</h2><PlannedBadge phase={2} /></div>
-          <p className="text-slate-600 text-sm">SOS alerts are not active yet — pressing it will not alert anyone. In an emergency call <a href="tel:112" className="font-bold text-red-600" data-testid="sos-call-112">112</a>.</p>
-          <p className="text-sm text-slate-500 mt-2">Preferred mode: <b className="text-blue-950 capitalize">{profile.sos_mode}</b> · Audio recording: <b className="text-blue-950">{profile.audio_opt_in ? "Allowed" : "Off"}</b></p>
-          <Link to="/citizen/sos" className="inline-flex items-center gap-1 mt-3 text-sm font-semibold text-blue-600" data-testid="sos-settings-link"><Settings2 className="h-4 w-4" />SOS settings</Link>
+          <h2 className="text-xl font-bold text-blue-950 mb-1">Emergency SOS</h2>
+          <p className="text-slate-600 text-sm">Tap to open, then press and hold to alert your demo station and trusted guardians. Prototype only — for real emergencies also call <a href="tel:112" className="font-bold text-red-600" data-testid="sos-call-112">112</a>.</p>
+          <p className="text-sm text-slate-500 mt-2">Mode: <b className="text-blue-950 capitalize">{profile.sos_mode}</b> · Audio: <b className="text-blue-950">{profile.audio_opt_in ? "Allowed" : "Off"}</b> · Shake: <b className="text-blue-950">{profile.shake_enabled ? "On" : "Off"}</b></p>
+          <Link to="/citizen/sos/settings" className="inline-flex items-center gap-1 mt-3 text-sm font-semibold text-blue-600" data-testid="sos-settings-link"><Settings2 className="h-4 w-4" />SOS settings</Link>
         </div>
       </div>
     </Card>
@@ -81,7 +79,7 @@ export default function Dashboard() {
       {p.emergency_setup !== "completed" && (
         <Card className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-blue-50 border-blue-100" data-testid="finish-setup-banner">
           <p className="text-blue-950 text-sm"><b>Finish your emergency setup</b> — choose your SOS mode and add trusted guardians.</p>
-          <Link to="/citizen/sos" className="text-sm font-semibold text-blue-600" data-testid="finish-setup-link">Set up now →</Link>
+          <Link to="/citizen/sos/settings" className="text-sm font-semibold text-blue-600" data-testid="finish-setup-link">Set up now →</Link>
         </Card>
       )}
     </div>

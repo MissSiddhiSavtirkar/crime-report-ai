@@ -6,6 +6,7 @@ import { Card, NativeSelect, StatusBadge, Empty } from "@/components/common";
 import { CATEGORIES, STATUSES } from "@/lib/constants";
 import { useApi, fmtDate } from "@/lib/api";
 import { useMe } from "@/context/MeContext";
+import { EmergencyPanel, AnalyticsCard } from "@/pages/police/PoliceEmergency";
 
 export function useVisiblePolling(fn, ms = 4000) {
   useEffect(() => {
@@ -33,12 +34,17 @@ export default function PoliceDashboard() {
   const [category, setCategory] = useState("");
   const [status, setStatus] = useState("");
   const [updated, setUpdated] = useState(null);
+  const [ems, setEms] = useState(null);
+  const [analytics, setAnalytics] = useState(null);
 
   const load = useCallback(async () => {
     try {
-      const [s, r] = await Promise.all([api.get("/police/stats"), api.get("/police/reports", { params: { q, category, status } })]);
+      const [s, r, e, a] = await Promise.all([api.get("/police/stats"), api.get("/police/reports", { params: { q, category, status } }),
+        api.get("/police/emergencies"), api.get("/police/analytics")]);
       setStats(s.data);
       setRows(r.data);
+      setEms(e.data);
+      setAnalytics(a.data);
       setUpdated(new Date());
     } catch { /* keep last data; next poll retries */ }
   }, [api, q, category, status]);
@@ -51,6 +57,7 @@ export default function PoliceDashboard() {
           <p className="text-sm text-slate-500">{me.station.district}, {me.station.state} · Fictional demo station</p></div>
         <p className="text-xs text-slate-500 flex items-center gap-1" data-testid="police-last-updated"><RefreshCw className="h-3 w-3" />Auto-refresh every 4s · {updated ? updated.toLocaleTimeString() : "loading"}</p>
       </div>
+      <EmergencyPanel rows={ems} />
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <Stat label="Total assigned" value={stats?.total} icon={Inbox} cls="bg-blue-50 text-blue-600" testid="stat-total" />
         <Stat label="Pending" value={stats?.pending} icon={Clock} cls="bg-amber-50 text-amber-600" testid="stat-pending" />
@@ -82,7 +89,8 @@ export default function PoliceDashboard() {
         </div>
         {rows?.length === 0 && <Empty title="No reports match">New reports routed to your station appear here automatically.</Empty>}
       </Card>
-      <p className="text-xs text-slate-500 flex items-center gap-1"><Info className="h-3 w-3" />Emergency acknowledgment, dispatch and arrival controls arrive in Phase 2.</p>
+      <AnalyticsCard a={analytics} />
+      <p className="text-xs text-slate-500 flex items-center gap-1"><Info className="h-3 w-3" />Response actions are recorded demonstration steps. This prototype is not connected to real police systems.</p>
     </div>
   );
 }

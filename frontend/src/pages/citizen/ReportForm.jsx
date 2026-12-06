@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { Loader2, LocateFixed, Save, Eye, Send, CheckCircle2, Pencil, Info } from "lucide-react";
@@ -9,7 +9,22 @@ import { Card, Field, NativeSelect, PageTitle } from "@/components/common";
 import { CATEGORIES, DISTRICT_HINT } from "@/lib/constants";
 import { useApi, errMsg } from "@/lib/api";
 
-const EMPTY = { category: "", title: "", description: "", incident_date: "", incident_time: "", address: "", district: "", latitude: null, longitude: null, additional_details: "" };
+const EMPTY = { category: "", title: "", description: "", incident_date: "", incident_time: "", address: "", district: "", latitude: null, longitude: null, additional_details: "", evidence_ids: [], sos_id: null };
+const IDEM_STORE = "cr-report-idem";
+
+function EvidencePicker({ items, f, setF }) {
+  const toggle = (id) => setF((s) => ({ ...s, evidence_ids: s.evidence_ids.includes(id) ? s.evidence_ids.filter((x) => x !== id) : [...s.evidence_ids, id].slice(0, 20) }));
+  return (
+    <Card className="p-5 mt-4" data-testid="report-evidence-picker">
+      <p className="font-semibold text-blue-950">Attach evidence (optional)</p>
+      <p className="text-sm text-slate-500 mb-3">Choose items from your Evidence Vault. <Link to="/citizen/evidence" className="text-blue-600 font-semibold">Upload new files</Link> there first.</p>
+      {items.length === 0 ? <p className="text-sm text-slate-500">No unattached evidence available.</p> : (
+        <div className="space-y-2 max-h-56 overflow-y-auto">{items.map((e) => (
+          <label key={e.id} className="flex items-center gap-3 text-sm"><input type="checkbox" className="h-5 w-5" checked={f.evidence_ids.includes(e.id)} onChange={() => toggle(e.id)} data-testid="report-evidence-checkbox" />
+            <span className="truncate">{e.original_filename}</span></label>))}</div>)}
+    </Card>
+  );
+}
 const today = () => new Date().toISOString().slice(0, 10);
 
 function validate(f) {
@@ -71,7 +86,7 @@ function Review({ f }) {
       <p className="font-bold text-blue-950 mb-2">Please check your report</p>
       <Row k="Category" v={f.category} /><Row k="Title" v={f.title} /><Row k="Description" v={f.description} />
       <Row k="Date / time" v={[f.incident_date, f.incident_time].filter(Boolean).join(" ")} /><Row k="Address" v={f.address} /><Row k="District" v={f.district} />
-      <Row k="GPS" v={f.latitude != null ? `${f.latitude.toFixed(5)}, ${f.longitude.toFixed(5)}` : ""} /><Row k="Additional details" v={f.additional_details} />
+      <Row k="GPS" v={f.latitude != null ? `${f.latitude.toFixed(5)}, ${f.longitude.toFixed(5)}` : ""} /><Row k="Additional details" v={f.additional_details} /><Row k="Evidence" v={f.evidence_ids.length ? `${f.evidence_ids.length} item(s) attached` : ""} />
       <div className="flex gap-3 p-3 mt-4 rounded-xl bg-amber-50 text-sm text-amber-900"><Info className="h-5 w-5 shrink-0" />This is a prototype. Submitting does not register an official FIR or dispatch police. For emergencies call 112.</div>
     </Card>
   );
@@ -84,7 +99,7 @@ function Done({ r }) {
       <h2 className="text-2xl font-bold text-blue-950">Complaint submitted</h2>
       <p className="text-slate-500 mt-1">Your reference number</p>
       <p className="text-3xl font-extrabold text-blue-600 tracking-wide mt-1" data-testid="report-reference">{r.reference}</p>
-      <p className="text-sm text-slate-600 mt-4" data-testid="report-routing">{r.station_name ? `Routed to ${r.station_name} (demo station).` : "No matching station found — placed in the administrator review queue for assignment."}</p>
+      <p className="text-sm text-slate-600 mt-4" data-testid="report-routing">{r.duplicate && "This complaint was already received earlier, so no duplicate was created. "}{r.station_name ? `Routed to ${r.station_name} (demo station).` : "Placed in the administrator review queue for station assignment."}</p>
       <div className="flex flex-col sm:flex-row gap-3 justify-center mt-6">
         <Button asChild className="h-11 bg-blue-600 hover:bg-blue-700"><Link to={`/citizen/reports/${r.id}`} data-testid="report-view-details">Track this complaint</Link></Button>
         <Button asChild variant="outline" className="h-11"><Link to="/citizen" data-testid="report-done-home">Back to home</Link></Button>
@@ -104,7 +119,24 @@ export default function ReportForm() {
   const [busy, setBusy] = useState("");
   const [locating, setLocating] = useState(false);
   const [done, setDone] = useState(null);
-  const idem = useRef(crypto.randomUUID());
+  const [myEvidence, setMyEvidence] = useState([]);
+
+  useEffect(() => {
+    api.get("/evidence").then(({ data }) => setMyEvidence(data.filter((x) => !x.report_id && x.upload_status === "stored"))).catch(() => {});
+    const sosId = params.get("sos");
+    if (!sosId || draftId) return;
+    api.get(`/sos/${sosId}`).then(({ data: s }) => {
+      const t = new Date(s.started_at);
+      const pad = (n) => String(n).padStart(2, "0");
+      const loc = s.last_location;
+      setF((cur) => ({ ...cur, sos_id: s.id, district: s.district || cur.district,
+        incident_date: `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`, incident_time: `${pad(t.getHours())}:${pad(t.getMinutes())}`,
+        latitude: loc?.latitude ?? null, longitude: loc?.longitude ?? null, evidence_ids: s.evidence.map((x) => x.id).slice(0, 20),
+        description: cur.description || `Emergency SOS activated at ${t.toLocaleString()}${s.ended_at ? `, ended at ${new Date(s.ended_at).toLocaleString()}` : ""}. What happened: `,
+        additional_details: cur.additional_details || `Linked emergency session with ${s.location_count} location points and ${s.evidence.length} evidence item(s).` }));
+      toast.success("Pre-filled from your emergency session. Please review and complete it.");
+    }).catch((e) => toast.error(errMsg(e)));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!draftId) return;
@@ -147,8 +179,13 @@ export default function ReportForm() {
   const submit = async () => {
     if (busy) return;
     setBusy("submit");
+    const fp = [f.category, f.title.trim(), f.description.trim(), f.district.trim()].join("|");
+    const saved = JSON.parse(localStorage.getItem(IDEM_STORE) || "null");
+    const key = saved && saved.fp === fp ? saved.key : crypto.randomUUID();
+    localStorage.setItem(IDEM_STORE, JSON.stringify({ key, fp }));
     try {
-      const { data } = await api.post("/reports", { ...payload(f), idempotency_key: idem.current, draft_id: draftId || undefined });
+      const { data } = await api.post("/reports", { ...payload(f), idempotency_key: key, draft_id: draftId || undefined });
+      localStorage.removeItem(IDEM_STORE);
       setDone(data);
     } catch (e) { toast.error(errMsg(e)); } finally { setBusy(""); }
   };
@@ -157,7 +194,7 @@ export default function ReportForm() {
   return (
     <div className="max-w-3xl">
       <PageTitle title={mode === "edit" ? "Report a crime" : "Review your report"} subtitle={draftId ? "Editing a saved draft" : "Fields marked * are required. Your identity stays confidential."} />
-      {mode === "edit" ? <FormFields f={f} set={set} errors={errors} locate={locate} locating={locating} /> : <Review f={f} />}
+      {mode === "edit" ? <><FormFields f={f} set={set} errors={errors} locate={locate} locating={locating} /><EvidencePicker items={myEvidence} f={f} setF={setF} /></> : <Review f={f} />}
       <div className="flex flex-col sm:flex-row gap-3 mt-5">
         {mode === "edit" ? (
           <>

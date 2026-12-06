@@ -38,7 +38,7 @@ function ContactDialog({ open, onClose, initial, onSave }) {
       <DialogContent data-testid="contact-dialog">
         <DialogHeader>
           <DialogTitle>{initial ? "Edit guardian" : "Add trusted guardian"}</DialogTitle>
-          <DialogDescription>Saved privately to your account. Guardians are not contacted in Phase 1.</DialogDescription>
+          <DialogDescription>Saved privately to your account. Add an email so they can receive SOS alerts with a private tracking link.</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="space-y-4" noValidate>
           <Field label="Name" htmlFor="c_name" error={errors.c_name}><Input id="c_name" className="h-11" value={f.name} onChange={set("name")} data-testid="contact-name" /></Field>

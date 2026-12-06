@@ -68,7 +68,8 @@ export default function ReportsTab({ filter, setFilter, onChanged }) {
         <table className="w-full text-sm">
           <thead className="bg-slate-50 text-left text-slate-500"><tr>{["Reference", "Title", "District", "Station", "Status", "Submitted"].map((h) => <th key={h} className="px-4 py-3 font-semibold whitespace-nowrap">{h}</th>)}</tr></thead>
           <tbody>{rows?.map((r) => (
-            <tr key={r.id} className="border-t hover:bg-blue-50/40 cursor-pointer" onClick={() => setOpen(r.id)} data-testid="admin-report-row">
+            <tr key={r.id} tabIndex={0} role="button" className="border-t hover:bg-blue-50/40 cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-600" onClick={() => setOpen(r.id)}
+              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOpen(r.id); } }} aria-label={`Open report ${r.reference}`} data-testid="admin-report-row">
               <td className="px-4 py-3 font-bold text-blue-600 whitespace-nowrap">{r.reference}</td>
               <td className="px-4 py-3 max-w-xs truncate">{r.title}</td><td className="px-4 py-3 whitespace-nowrap">{r.district}</td>
               <td className="px-4 py-3 whitespace-nowrap">{r.station_name || <span className="text-amber-700 font-semibold">Unassigned</span>}</td>

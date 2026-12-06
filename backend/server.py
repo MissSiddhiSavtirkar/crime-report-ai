@@ -3,6 +3,7 @@ import logging
 import os
 import re
 import time
+import unicodedata
 import uuid
 from collections import defaultdict, deque
 from contextlib import suppress
@@ -97,7 +98,9 @@ def out(doc):
 
 
 def norm(s: str) -> str:
-    return re.sub(r"\s+", " ", re.sub(r"[^\w ]|_", " ", s or "")).strip().upper()
+    s = unicodedata.normalize("NFC", s or "")
+    s = "".join(ch if unicodedata.category(ch)[0] in "LMN" else " " for ch in s)
+    return re.sub(r"\s+", " ", s).strip().upper()
 
 
 MONTHS = {m: i for i, m in enumerate(["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"], 1)}
@@ -118,15 +121,17 @@ def parse_date(s: str) -> Optional[str]:
     return None
 
 
-async def audit(actor: dict, action: str, target: str, details: dict | None = None):
-    await db.audit_logs.insert_one({"id": new_id(), "actor_id": actor["user_id"], "actor_role": actor["role"],
-                                    "actor_email": actor.get("email", ""), "action": action, "target": target,
-                                    "details": details or {}, "created_at": now()})
+async def audit(actor: dict, action: str, target: str, details: dict | None = None, uid: str | None = None):
+    doc = {"id": uid or new_id(), "actor_id": actor["user_id"], "actor_role": actor["role"],
+           "actor_email": actor.get("email", ""), "action": action, "target": target,
+           "details": details or {}, "created_at": now()}
+    await db.audit_logs.update_one({"id": doc["id"]}, {"$setOnInsert": doc}, upsert=True)
 
 
-async def notify(user_id: str, title: str, body: str, link: str = ""):
-    await db.notifications.insert_one({"id": new_id(), "user_id": user_id, "title": title, "body": body,
-                                       "link": link, "read": False, "created_at": now()})
+async def notify(user_id: str, title: str, body: str, link: str = "", uid: str | None = None):
+    doc = {"id": uid or new_id(), "user_id": user_id, "title": title, "body": body,
+           "link": link, "read": False, "created_at": now()}
+    await db.notifications.update_one({"id": doc["id"]}, {"$setOnInsert": doc}, upsert=True)
 
 
 _hits: dict[str, deque] = defaultdict(deque)
@@ -187,8 +192,12 @@ def effective_role(role) -> str:
     return role if role in ROLES else DEFAULT_ROLE
 
 
+def _admin_emails() -> set:
+    return {e.strip().lower() for e in os.environ.get("ADMIN_EMAIL", "").split(",") if e.strip()}
+
+
 def _is_admin_email(cu: dict) -> bool:
-    admins = {e.strip().lower() for e in os.environ.get("ADMIN_EMAIL", "").split(",") if e.strip()}
+    admins = _admin_emails()
     return any(e["email_address"].lower() in admins and (e.get("verification") or {}).get("status") == "verified"
                for e in cu.get("email_addresses", []))
 
@@ -207,6 +216,18 @@ async def current_member(user: dict = Depends(require_user)) -> dict:
     if member.get("env") != ENV:
         await db.users.update_one({"user_id": uid}, {"$set": {"env": ENV}})
     member = {**member, "env": ENV, "role": effective_role(member["role"])}
+    rev, iat = member.get("sessions_revoked_at"), user["claims"].get("iat")
+    if rev and iat and iat < rev.timestamp():
+        raise HTTPException(status_code=401, detail="Your session has ended. Please sign in again.")
+    admins = _admin_emails()
+    if member["role"] == "citizen" and admins and (member.get("email", "").lower() in admins or not member.get("email")):
+        cu = await clerk_user(uid)
+        email, _ = primary_email(cu)
+        promote = _is_admin_email(cu)
+        await db.users.update_one({"user_id": uid}, {"$set": {"email": email, **({"role": "admin"} if promote else {})}})
+        if promote:
+            member["role"] = "admin"
+            await audit(member, "admin_role_granted_verified_email", uid)
     if member["role"] == "police":
         station = await db.police_stations.find_one({"id": member.get("station_id")}, {"_id": 0})
         if not station or station.get("status") != "active":
@@ -236,10 +257,19 @@ async def startup():
 
 # ---------- models ----------
 class ProfileIn(BaseModel):
-    full_name: str = Field(min_length=2, max_length=100, pattern=r"^[A-Za-z][A-Za-z .'\-]+$")
+    full_name: str = Field(min_length=2, max_length=100)
     dob: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
     mobile: str = Field(pattern=MOBILE_RE)
     language: Literal[tuple(LANGUAGES)] = "English"
+
+    @field_validator("full_name")
+    @classmethod
+    def name_ok(cls, v):
+        v = unicodedata.normalize("NFC", re.sub(r"\s+", " ", v).strip())
+        if len(v) < 2 or unicodedata.category(v[0])[0] != "L" or any(
+                unicodedata.category(c)[0] not in "LM" and c not in " .'-" for c in v):
+            raise ValueError("Use letters (any language), spaces, dots, apostrophes or hyphens")
+        return v
 
     @field_validator("dob")
     @classmethod
@@ -258,6 +288,9 @@ class IdentityCheckIn(BaseModel):
 class EmergencyPrefsIn(BaseModel):
     sos_mode: Literal["normal", "silent"] = "normal"
     audio_opt_in: bool = False
+    shake_enabled: bool = False
+    share_location: bool = True
+    emergency_district: Optional[str] = Field(None, max_length=80)
     completed: bool = True
 
 
@@ -288,6 +321,8 @@ class ReportFields(BaseModel):
     latitude: Optional[float] = Field(None, ge=-90, le=90)
     longitude: Optional[float] = Field(None, ge=-180, le=180)
     additional_details: Optional[str] = Field(None, max_length=2000)
+    evidence_ids: List[str] = Field(default_factory=list, max_length=20)
+    sos_id: Optional[str] = None
 
 
 class ReportIn(ReportFields):
@@ -334,6 +369,7 @@ class PasswordIn(BaseModel):
 
 class StatusUpdateIn(BaseModel):
     status: Literal[tuple(STATUSES)]
+    expected_status: Optional[Literal[tuple(STATUSES)]] = None
     remark: Optional[str] = Field(None, max_length=2000)
     visibility: Literal["citizen", "internal"] = "citizen"
 
@@ -381,7 +417,6 @@ async def save_profile(body: ProfileIn, member: dict = Depends(citizen_only)):
     email, verified = primary_email(cu)
     existing = await db.citizen_profiles.find_one({"user_id": uid})
     data = body.model_dump()
-    data["full_name"] = re.sub(r"\s+", " ", data["full_name"]).strip()
     update = {**data, "email": email, "email_verified": verified, "updated_at": now()}
     if existing and existing.get("mobile") != data["mobile"]:
         update["mobile_verified"] = False
@@ -431,7 +466,8 @@ async def request_review(member: dict = Depends(citizen_only)):
 async def emergency_prefs(body: EmergencyPrefsIn, member: dict = Depends(citizen_only)):
     await require_profile(member["user_id"])
     await db.citizen_profiles.update_one({"user_id": member["user_id"]}, {"$set": {
-        "sos_mode": body.sos_mode, "audio_opt_in": body.audio_opt_in,
+        "sos_mode": body.sos_mode, "audio_opt_in": body.audio_opt_in, "shake_enabled": body.shake_enabled,
+        "share_location": body.share_location, "emergency_district": (body.emergency_district or "").strip() or None,
         "emergency_setup": "completed" if body.completed else "skipped", "updated_at": now()}})
     return out(await db.citizen_profiles.find_one({"user_id": member["user_id"]}))
 
@@ -468,13 +504,18 @@ async def delete_contact(cid: str, member: dict = Depends(citizen_only)):
     return {"ok": True}
 
 # ---------- routing ----------
-async def route_station(district: str) -> Optional[dict]:
+async def route_station(district: str) -> tuple[Optional[dict], str]:
+    """Returns (station, reason); reason is matched | ambiguous | unmatched."""
     d = norm(district)
+    if not d:
+        return None, "unmatched"
     stations = await db.police_stations.find({"status": "active"}, {"_id": 0}).sort("created_at", 1).to_list(1000)
-    for s in stations:
-        if d in {norm(j) for j in s.get("jurisdiction", [])}:
-            return s
-    return next((s for s in stations if s.get("district_norm") == d), None)
+    hits = [s for s in stations if d in {norm(j) for j in s.get("jurisdiction", [])}]
+    if not hits:
+        hits = [s for s in stations if s.get("district_norm") == d]
+    if len(hits) == 1:
+        return hits[0], "matched"
+    return None, "ambiguous" if hits else "unmatched"
 
 
 async def next_reference() -> str:
@@ -484,11 +525,11 @@ async def next_reference() -> str:
     return f"CR-{year}-{c['seq']:06d}"
 
 
-async def add_update(report_id: str, actor: dict, kind: str, text: str, visibility: str = "citizen", **extra):
-    await db.case_updates.insert_one({"id": new_id(), "report_id": report_id, "type": kind, "text": text,
-                                      "visibility": visibility, "actor_role": actor["role"],
-                                      "actor_name": actor.get("display_name", actor["role"].title()),
-                                      "created_at": now(), **extra})
+async def add_update(report_id: str, actor: dict, kind: str, text: str, visibility: str = "citizen", uid: str | None = None, **extra):
+    doc = {"id": uid or new_id(), "report_id": report_id, "type": kind, "text": text,
+           "visibility": visibility, "actor_role": actor["role"],
+           "actor_name": actor.get("display_name", actor["role"].title()), "created_at": now(), **extra}
+    await db.case_updates.update_one({"id": doc["id"]}, {"$setOnInsert": doc}, upsert=True)
 
 # ---------- citizen reports ----------
 CITIZEN_REPORT_FIELDS = {"_id": 0, "idempotency_key": 0, "district_norm": 0}
@@ -500,36 +541,57 @@ async def station_names(ids) -> dict:
     return {d["id"]: d["name"] for d in docs}
 
 
+async def finalize_report(doc: dict, member: dict):
+    """Idempotent post-insert steps (fixed ids), so a retry repairs a partially written history."""
+    rid, uid = doc["id"], doc["citizen_id"]
+    await add_update(rid, {**member, "display_name": "You"}, "submitted", "Complaint submitted", uid=f"{rid}:submitted", to_status="Submitted")
+    sys_actor = {"user_id": "system", "role": "system", "display_name": "Routing system"}
+    if doc.get("station_id"):
+        st = await db.police_stations.find_one({"id": doc["station_id"]}, {"name": 1})
+        await add_update(rid, sys_actor, "assigned", f"Routed to {st['name']} based on the incident district", uid=f"{rid}:routed")
+    else:
+        why = "more than one station matches this area" if doc.get("routing_reason") == "ambiguous" else "no configured station matches this area"
+        await add_update(rid, sys_actor, "queued", f"Placed in the administrative review queue ({why})", uid=f"{rid}:routed")
+    if doc.get("evidence_ids"):
+        await db.evidence.update_many({"id": {"$in": doc["evidence_ids"]}, "owner_id": uid, "report_id": None},
+                                      {"$set": {"report_id": rid, "draft_id": None}})
+    if doc.get("draft_id"):
+        await db.report_drafts.delete_one({"id": doc["draft_id"], "citizen_id": uid})
+    await audit(member, "report_submitted", doc["reference"], {"station_id": doc.get("station_id"), "routing": doc.get("routing_reason")}, uid=f"{rid}:audit")
+    await notify(uid, "Complaint submitted", f"Your complaint {doc['reference']} has been recorded.", f"/citizen/reports/{rid}", uid=f"{rid}:notify")
+    await db.reports.update_one({"id": rid}, {"$set": {"history_complete": True}})
+
+
+async def _existing_report(uid: str, key: str, member: dict):
+    existing = await db.reports.find_one({"citizen_id": uid, "idempotency_key": key}, {"_id": 0})
+    if not existing:
+        return None
+    if not existing.get("history_complete", True):
+        await finalize_report(existing, member)
+    names = await station_names([existing.get("station_id")])
+    res = out({k: v for k, v in existing.items() if k not in ("idempotency_key", "district_norm")})
+    return {**res, "station_name": names.get(existing.get("station_id")), "duplicate": True}
+
+
 @api.post("/reports", dependencies=[rate_limit("report_submit", 5, 60)])
 async def submit_report(body: ReportIn, member: dict = Depends(citizen_only)):
     uid = member["user_id"]
     await require_profile(uid)
-    existing = await db.reports.find_one({"citizen_id": uid, "idempotency_key": body.idempotency_key}, CITIZEN_REPORT_FIELDS)
-    if existing:
-        return {**out(existing), "duplicate": True}
-    station = await route_station(body.district)
-    data = body.model_dump(exclude={"idempotency_key", "draft_id"})
-    doc = {"id": new_id(), "reference": await next_reference(), "citizen_id": uid, **data,
-           "district_norm": norm(body.district), "status": "Submitted",
+    if existing := await _existing_report(uid, body.idempotency_key, member):
+        return existing
+    station, reason = await route_station(body.district)
+    owned = await db.evidence.distinct("id", {"id": {"$in": body.evidence_ids}, "owner_id": uid})
+    data = body.model_dump(exclude={"idempotency_key", "evidence_ids"})
+    doc = {"id": new_id(), "reference": await next_reference(), "citizen_id": uid, **data, "evidence_ids": owned,
+           "district_norm": norm(body.district), "status": "Submitted", "routing_reason": reason,
            "station_id": station["id"] if station else None, "idempotency_key": body.idempotency_key,
-           "created_at": now(), "updated_at": now()}
+           "history_complete": False, "created_at": now(), "updated_at": now()}
     try:
         await db.reports.insert_one(doc)
     except DuplicateKeyError:
-        existing = await db.reports.find_one({"citizen_id": uid, "idempotency_key": body.idempotency_key}, CITIZEN_REPORT_FIELDS)
-        return {**out(existing), "duplicate": True}
-    actor = {**member, "display_name": "You"}
-    await add_update(doc["id"], actor, "submitted", "Complaint submitted", to_status="Submitted")
-    sys_actor = {"user_id": "system", "role": "system", "display_name": "Routing system"}
-    if station:
-        await add_update(doc["id"], sys_actor, "assigned", f"Routed to {station['name']} based on the incident district")
-    else:
-        await add_update(doc["id"], sys_actor, "queued", "Placed in the administrative review queue for station assignment")
-    if body.draft_id:
-        await db.report_drafts.delete_one({"id": body.draft_id, "citizen_id": uid})
-    await audit(member, "report_submitted", doc["reference"], {"station_id": doc["station_id"]})
-    await notify(uid, "Complaint submitted", f"Your complaint {doc['reference']} has been recorded.", f"/citizen/reports/{doc['id']}")
-    res = out({k: v for k, v in doc.items() if k not in ("idempotency_key", "district_norm")})
+        return await _existing_report(uid, body.idempotency_key, member)
+    await finalize_report(doc, member)
+    res = out({k: v for k, v in doc.items() if k not in ("idempotency_key", "district_norm", "_id")})
     res["station_name"] = station["name"] if station else None
     return res
 
@@ -669,13 +731,16 @@ async def police_report_detail(rid: str, member: dict = Depends(police_only)):
 @api.post("/police/reports/{rid}/status", dependencies=[rate_limit("status", 30, 60)])
 async def police_update_status(rid: str, body: StatusUpdateIn, member: dict = Depends(police_only)):
     doc = await police_report(rid, member)
-    if body.status == doc["status"]:
+    expected = body.expected_status or doc["status"]
+    if body.status == expected:
         raise HTTPException(status_code=400, detail="Report already has this status")
-    await db.reports.update_one({"id": rid, "station_id": member["station"]["id"]},
-                                {"$set": {"status": body.status, "updated_at": now()}})
+    r = await db.reports.update_one({"id": rid, "station_id": member["station"]["id"], "status": expected},
+                                    {"$set": {"status": body.status, "updated_at": now()}})
+    if r.matched_count == 0:
+        raise HTTPException(status_code=409, detail="This case changed (status update or transfer). Reload and try again.")
     actor = police_actor(member)
-    await add_update(rid, actor, "status", f"Status changed from {doc['status']} to {body.status}",
-                     from_status=doc["status"], to_status=body.status)
+    await add_update(rid, actor, "status", f"Status changed from {expected} to {body.status}",
+                     from_status=expected, to_status=body.status)
     if body.remark and body.remark.strip():
         await add_update(rid, actor, "remark", body.remark.strip(), body.visibility)
     await audit(member, "status_changed", doc["reference"], {"from": doc["status"], "to": body.status})
@@ -687,8 +752,10 @@ async def police_update_status(rid: str, body: StatusUpdateIn, member: dict = De
 @api.post("/police/reports/{rid}/remarks", dependencies=[rate_limit("remark", 30, 60)])
 async def police_remark(rid: str, body: RemarkIn, member: dict = Depends(police_only)):
     doc = await police_report(rid, member)
+    r = await db.reports.update_one({"id": rid, "station_id": member["station"]["id"]}, {"$set": {"updated_at": now()}})
+    if r.matched_count == 0:
+        raise HTTPException(status_code=409, detail="This case is no longer assigned to your station.")
     await add_update(rid, police_actor(member), "remark", body.remark.strip(), body.visibility)
-    await db.reports.update_one({"id": rid}, {"$set": {"updated_at": now()}})
     if body.visibility == "citizen":
         await notify(doc["citizen_id"], "New officer remark", f"An officer added a remark on {doc['reference']}.",
                      f"/citizen/reports/{rid}")
@@ -750,6 +817,15 @@ def clean_juris(items: list[str]) -> list[str]:
     return sorted({re.sub(r"\s+", " ", j).strip() for j in items if j and j.strip()})
 
 
+async def revoke_sessions(clerk_id: str):
+    """Reject every token issued before now (backend) and revoke active Clerk sessions."""
+    await db.users.update_one({"user_id": clerk_id}, {"$set": {"sessions_revoked_at": now()}})
+    r = await run_in_threadpool(clerk_api, "GET", f"/sessions?user_id={clerk_id}&status=active")
+    if r.status_code < 300:
+        for s in r.json() if isinstance(r.json(), list) else r.json().get("data", []):
+            await run_in_threadpool(clerk_api, "POST", f"/sessions/{s['id']}/revoke")
+
+
 @api.post("/admin/stations", dependencies=[rate_limit("station_create", 10, 60)])
 async def admin_create_station(body: StationCreate, member: dict = Depends(admin_only)):
     email, code = body.email.lower().strip(), body.station_code.upper().strip()
@@ -758,17 +834,36 @@ async def admin_create_station(body: StationCreate, member: dict = Depends(admin
     if await db.users.find_one({"email": email}):
         raise HTTPException(status_code=409, detail="This email already belongs to an app account")
     r = await run_in_threadpool(clerk_api, "POST", "/users", {"email_address": [email], "password": body.password})
-    if r.status_code >= 300:
-        raise HTTPException(status_code=400, detail=clerk_error(r))
-    clerk_id = r.json()["id"]
+    created = r.status_code < 300
+    if created:
+        clerk_id = r.json()["id"]
+    else:
+        # Recover an orphan login left by an earlier failed provisioning (no app record references it).
+        q = await run_in_threadpool(clerk_api, "GET", f"/users?email_address={requests.utils.quote(email)}")
+        orphan = q.json()[0] if q.status_code < 300 and q.json() else None
+        if not orphan or await db.users.find_one({"user_id": orphan["id"]}):
+            raise HTTPException(status_code=400, detail=clerk_error(r))
+        p = await run_in_threadpool(clerk_api, "PATCH", f"/users/{orphan['id']}", {"password": body.password, "sign_out_of_other_sessions": True})
+        if p.status_code >= 300:
+            raise HTTPException(status_code=400, detail=clerk_error(p))
+        clerk_id = orphan["id"]
     sid = new_id()
     doc = {"id": sid, "station_code": code, "email": email,
            **body.model_dump(exclude={"password", "email", "station_code"}),
            "jurisdiction": clean_juris(body.jurisdiction), "district_norm": norm(body.district),
            "status": "active", "clerk_user_id": clerk_id, "created_at": now(), "updated_at": now()}
-    await db.police_stations.insert_one(doc)
-    await db.users.update_one({"user_id": clerk_id}, {"$set": {
-        "role": "police", "station_id": sid, "email": email, "env": ENV, "created_at": now()}}, upsert=True)
+    try:
+        await db.police_stations.insert_one(doc)
+        await db.users.update_one({"user_id": clerk_id}, {"$set": {
+            "role": "police", "station_id": sid, "email": email, "env": ENV, "created_at": now()}}, upsert=True)
+    except Exception as exc:
+        await db.police_stations.delete_one({"id": sid})
+        await db.users.delete_one({"user_id": clerk_id, "station_id": sid})
+        if created:
+            await run_in_threadpool(clerk_api, "DELETE", f"/users/{clerk_id}")
+        logger.error("station provisioning rolled back: %s", exc)
+        raise HTTPException(status_code=409 if isinstance(exc, DuplicateKeyError) else 500,
+                            detail="Station could not be created; nothing was saved. Please try again.")
     await audit(member, "police_station_created", code, {"station_id": sid, "email": email})
     return out({k: v for k, v in doc.items() if k not in ("clerk_user_id", "district_norm")})
 
@@ -790,6 +885,8 @@ async def admin_station_status(sid: str, body: StationStatusIn, member: dict = D
     doc = await db.police_stations.find_one_and_update({"id": sid}, {"$set": {"status": body.status, "updated_at": now()}})
     if not doc:
         raise HTTPException(status_code=404, detail="Not found")
+    if body.status == "inactive":
+        await revoke_sessions(doc["clerk_user_id"])
     await audit(member, "police_station_" + ("activated" if body.status == "active" else "deactivated"), doc["station_code"])
     return {"ok": True, "status": body.status}
 
@@ -803,6 +900,7 @@ async def admin_reset_password(sid: str, body: PasswordIn, member: dict = Depend
                                 {"password": body.password, "sign_out_of_other_sessions": True})
     if r.status_code >= 300:
         raise HTTPException(status_code=400, detail=clerk_error(r))
+    await revoke_sessions(doc["clerk_user_id"])
     await audit(member, "police_credentials_reset", doc["station_code"])
     return {"ok": True}
 
@@ -841,7 +939,9 @@ async def admin_transfer(rid: str, body: TransferIn, member: dict = Depends(admi
         raise HTTPException(status_code=404, detail="Report or active station not found")
     if doc.get("station_id") == st["id"]:
         raise HTTPException(status_code=400, detail="Report is already assigned to this station")
-    await db.reports.update_one({"id": rid}, {"$set": {"station_id": st["id"], "updated_at": now()}})
+    r = await db.reports.update_one({"id": rid, "station_id": doc.get("station_id")}, {"$set": {"station_id": st["id"], "updated_at": now()}})
+    if r.matched_count == 0:
+        raise HTTPException(status_code=409, detail="Report was reassigned meanwhile. Reload and try again.")
     actor = {**member, "display_name": "Administrator"}
     await add_update(rid, actor, "transfer", f"Assigned to {st['name']}", from_station=doc.get("station_id"),
                      to_station=st["id"])
@@ -884,6 +984,12 @@ async def set_role(user_id: str, body: RoleIn, admin: dict = Depends(admin_only)
 
 
 app.include_router(api)
+try:
+    from backend.emergency import build_router
+except ModuleNotFoundError:
+    from emergency import build_router
+import sys as _sys
+app.include_router(build_router(_sys.modules[__name__]))
 app.include_router(clerk_router)
 
 app.add_middleware(

@@ -1,6 +1,6 @@
 import "@/App.css";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
-import { Mic, ShieldCheck, Archive } from "lucide-react";
+import { Mic, ShieldCheck } from "lucide-react";
 import ClerkAuthProvider from "@/components/auth/ClerkAuthProvider";
 import { Toaster } from "@/components/ui/sonner";
 import { Protected, RoleGate, RoleRedirect } from "@/context/MeContext";
@@ -17,6 +17,11 @@ import ReportForm from "@/pages/citizen/ReportForm";
 import MyReports from "@/pages/citizen/MyReports";
 import ReportDetail from "@/pages/citizen/ReportDetail";
 import { Profile, Guardians, SosSettings } from "@/pages/citizen/Account";
+import SosPage from "@/pages/citizen/SosPage";
+import EvidenceVault from "@/pages/citizen/EvidenceVault";
+import NotificationsPage from "@/pages/citizen/NotificationsPage";
+import TrackPage from "@/pages/TrackPage";
+import PoliceEmergency from "@/pages/police/PoliceEmergency";
 import PoliceDashboard from "@/pages/police/PoliceDashboard";
 import PoliceReportDetail from "@/pages/police/PoliceReportDetail";
 import AdminPage from "@/pages/admin/AdminPage";
@@ -29,10 +34,7 @@ const CyberShield = () => (
   <PlannedPage title="Cyber Shield" icon={ShieldCheck} tone="emerald" phase={4} intro="Check suspicious links, UPI IDs, QR codes, messages and files before you trust them."
     points={["URL reputation checks", "UPI and QR code decoding", "Scam message and screenshot analysis", "Turn a scan result into a cyber fraud report"]} />
 );
-const Evidence = () => (
-  <PlannedPage title="Evidence Vault" icon={Archive} phase={2} intro="A private, secure place for evidence linked to your reports and SOS sessions."
-    points={["Upload photos and documents to a report", "Consent-based SOS audio preserved securely", "Only you and the assigned station can access it"]} />
-);
+const Evidence = EvidenceVault;
 
 function App() {
   return (
@@ -43,6 +45,7 @@ function App() {
           <Route path="/" element={<Landing />} />
           <Route path="/privacy" element={<Privacy />} />
           <Route path="/help" element={<EmergencyHelp />} />
+          <Route path="/track/:token" element={<TrackPage />} />
           <Route path="/sign-in/*" element={<AuthPage variant="citizen" />} />
           <Route path="/sign-up/*" element={<AuthPage variant="signup" />} />
           <Route path="/police/login/*" element={<AuthPage variant="police" />} />
@@ -57,7 +60,9 @@ function App() {
               <Route path="/citizen/reports/:id" element={<ReportDetail />} />
               <Route path="/citizen/guardians" element={<Guardians />} />
               <Route path="/citizen/profile" element={<Profile />} />
-              <Route path="/citizen/sos" element={<SosSettings />} />
+              <Route path="/citizen/sos" element={<SosPage />} />
+              <Route path="/citizen/sos/settings" element={<SosSettings />} />
+              <Route path="/citizen/notifications" element={<NotificationsPage />} />
               <Route path="/citizen/help" element={<EmergencyHelpInApp />} />
               <Route path="/citizen/guardian-ai" element={<GuardianAi />} />
               <Route path="/citizen/cyber-shield" element={<CyberShield />} />
@@ -66,6 +71,7 @@ function App() {
             <Route element={<RoleGate role="police"><StaffShell /></RoleGate>}>
               <Route path="/police" element={<PoliceDashboard />} />
               <Route path="/police/reports/:id" element={<PoliceReportDetail />} />
+              <Route path="/police/emergencies/:id" element={<PoliceEmergency />} />
             </Route>
             <Route element={<RoleGate role="admin"><StaffShell /></RoleGate>}>
               <Route path="/admin" element={<AdminPage />} />

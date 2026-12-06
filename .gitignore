@@ -89,3 +89,8 @@ android-sdk/
 credentials.json
 *.key
 .credentials
+
+# Secrets / credentials
+memory/test_credentials.md
+*.env
+.env*

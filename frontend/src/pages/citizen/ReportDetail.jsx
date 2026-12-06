@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, Building2 } from "lucide-react";
 import { Card, StatusBadge, Timeline, Empty } from "@/components/common";
 import { useApi, errMsg, fmtDate } from "@/lib/api";
+import { EvidenceList } from "@/components/EvidenceItem";
 
 export const DetailRow = ({ k, v }) => (
   <div className="py-2.5 border-b last:border-0 grid sm:grid-cols-[160px_1fr] gap-1"><span className="text-sm text-slate-500">{k}</span><span className="text-blue-950 break-words whitespace-pre-wrap">{v || "—"}</span></div>
@@ -22,8 +23,12 @@ export default function ReportDetail() {
   const { id } = useParams();
   const api = useApi();
   const [r, setR] = useState(null);
+  const [ev, setEv] = useState([]);
   const [err, setErr] = useState("");
-  useEffect(() => { api.get(`/reports/${id}`).then(({ data }) => setR(data)).catch((e) => setErr(errMsg(e))); }, [api, id]);
+  useEffect(() => {
+    api.get(`/reports/${id}`).then(({ data }) => setR(data)).catch((e) => setErr(errMsg(e)));
+    api.get(`/reports/${id}/evidence`).then(({ data }) => setEv(data)).catch(() => {});
+  }, [api, id]);
 
   if (err) return <Card><Empty title="Report not available">{err}</Empty></Card>;
   if (!r) return <p className="text-slate-500">Loading…</p>;
@@ -42,6 +47,7 @@ export default function ReportDetail() {
         <h2 className="text-base md:text-lg font-bold text-blue-950 mb-5">Status history & officer remarks</h2>
         <Timeline updates={r.updates} />
       </Card>
+      <Card className="p-5 sm:p-6"><h2 className="text-base md:text-lg font-bold text-blue-950 mb-3">Evidence ({ev.length})</h2><EvidenceList items={ev} empty="No evidence attached. Attach files from your Evidence Vault." /></Card>
     </div>
   );
 }

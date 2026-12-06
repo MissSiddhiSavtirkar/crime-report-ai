@@ -10,12 +10,21 @@
 - Collections: users, citizen_profiles, police_stations, reports, report_drafts (TTL on expires_at + backend expiry filter), case_updates, emergency_contacts, notifications, audit_logs, counters.
 - In-memory rate limiting on report submit, drafts, profile, ID check, station create, password reset.
 
-## Implemented (2026-12-06)
+## Master Build 1 (2026-12-06) — implemented, owner to test manually (no automated tests run per owner instruction)
+- Fixed 10 Phase-1 findings: session revocation (sessions_revoked_at + Clerk revoke on reset/deactivate), ambiguous routing -> queue, admin promotion after later email verification, content-fingerprinted persistent idempotency key, station-scoped atomic updates, Unicode names/districts, optimistic concurrency (expected_status, 409), keyboard-accessible admin rows, station provisioning rollback + orphan recovery, recoverable idempotent report history.
+- Emergency system (backend/emergency.py): sos_sessions, location_updates, guardian_alerts (hashed 12h tokens, revoked on end), evidence (+ sos_audio chunks), evidence_access_logs, sos_credentials (PBKDF2 PIN); police emergency dashboard/actions/analytics; admin emergency queue/transfer/integration status.
+- Email (backend/email_service.py): owner Resend preferred, else Emergent-managed email; statuses queued/accepted/failed/unavailable.
+- Storage (backend/storage.py): Emergent private object storage via /api/evidence/{id}/file.
+- Frontend: SosProvider, SosPage, SOS settings, Evidence Vault, Notifications, /track/:token, police emergency detail (Leaflet/OSM), admin Emergencies tab.
+
+## Implemented (Phase 1, 2026-12-06)
 - All Phase 1 pages/routes: /, /privacy, /help, /sign-in, /sign-up, /police/login, /admin/login, /app, /onboarding, /citizen/*, /police, /police/reports/:id, /admin.
 - Backend endpoints: /api/me, /api/citizen/{profile,identity-check,identity-review,emergency-prefs}, /api/contacts, /api/reports, /api/drafts, /api/notifications, /api/police/{stats,reports,reports/:id,status,remarks}, /api/admin/{overview,citizens,stations,reports,transfer,audit-logs,users}.
 - Fixed after testing: profile edit Mongo conflict; Unicode-aware district/name normalization; test accounts no longer share a known password.
 
 ## Backlog
+- Master Build 2: Guardian AI (ElevenLabs), Cyber Shield (Safe Browsing, VirusTotal, Gemini), PWA.
+- Possible: Resend delivery webhooks for a real 'delivered' state.
 - P0: ambiguous routing (multiple stations match) → queue; existing-user admin promotion after later email verification; session revocation check for reset station credentials; guard police writes against concurrent transfer; persist idempotency key across reload; keyboard access for admin report rows; non-Latin names.
 - P1: Phase 2 Emergency (SOS, live GPS, guardian alerts, evidence vault).
 - P2: Phase 3 Guardian AI (ElevenLabs), Phase 4 Cyber Shield, Phase 5 PWA.

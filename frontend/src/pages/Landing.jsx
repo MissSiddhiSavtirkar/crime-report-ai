@@ -16,10 +16,12 @@ const FEATURES = [
   { name: "Intelligent crime reporting", desc: "Guided form, location help, review before submit, 24-hour private drafts.", live: true },
   { name: "Complaint tracking", desc: "Reference numbers, status history and officer remarks.", live: true },
   { name: "Station-based routing", desc: "Reports routed to the configured demo station for the district.", live: true },
-  { name: "Trusted guardians", desc: "Save up to 5 people you trust.", live: true },
-  { name: "Emergency SOS", desc: "Normal and Silent SOS, live location, guardian alerts.", phase: 2 },
-  { name: "Guardian AI voice assistant", desc: "Speak naturally; it helps with consent-driven actions.", phase: 3 },
-  { name: "Cyber Shield", desc: "URL, UPI/QR, message and file checks.", phase: 4 },
+  { name: "Trusted guardians", desc: "Up to 5 people; SOS email alerts with a private, expiring tracking link.", live: true },
+  { name: "Emergency SOS", desc: "Normal and Silent SOS, Shake-to-Alert, live GPS while the app is open, PIN-protected stop.", live: true },
+  { name: "Evidence Vault", desc: "Consent-based SOS audio backups and private uploads with SHA-256 integrity hashes.", live: true },
+  { name: "Police emergency dashboard", desc: "Station-only live map, timeline and recorded demo response actions.", live: true },
+  { name: "Guardian AI voice assistant", desc: "Speak naturally; it helps with consent-driven actions." },
+  { name: "Cyber Shield", desc: "URL, UPI/QR, message and file checks." },
 ];
 
 function Header() {
@@ -88,7 +90,7 @@ function Features() {
         <p className="text-sm font-semibold text-indigo-100">Guardian AI</p>
         <p className="text-2xl font-bold mt-1">Just speak. I'll help you.</p>
         <p className="text-indigo-100 mt-3 text-sm">A real-time voice assistant that will connect every safety feature and act only with your explicit permission.</p>
-        <span className="inline-block mt-5 text-xs font-semibold bg-white/15 rounded-full px-3 py-1">Planned · Phase 3</span>
+        <span className="inline-block mt-5 text-xs font-semibold bg-white/15 rounded-full px-3 py-1">Coming next</span>
       </Card>
       <Card className="p-6">
         <h2 className="text-base md:text-lg font-bold text-blue-950 mb-4">What works today vs. what's coming</h2>
@@ -96,7 +98,7 @@ function Features() {
           {FEATURES.map((f) => (
             <li key={f.name} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div><p className="font-semibold text-blue-950">{f.name}</p><p className="text-sm text-slate-500">{f.desc}</p></div>
-              <div className="shrink-0">{f.live ? <LiveBadge /> : <PlannedBadge phase={f.phase} />}</div>
+              <div className="shrink-0">{f.live ? <LiveBadge /> : <PlannedBadge />}</div>
             </li>
           ))}
         </ul>

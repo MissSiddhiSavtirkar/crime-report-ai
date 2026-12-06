@@ -6,12 +6,14 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, StatusBadge, Timeline, Empty, NativeSelect, IdentityBadge, Field } from "@/components/common";
 import { ReportFacts, DetailRow } from "@/pages/citizen/ReportDetail";
+import { EvidenceList } from "@/components/EvidenceItem";
 import { STATUSES } from "@/lib/constants";
 import { useApi, errMsg } from "@/lib/api";
 
 function UpdateForm({ report, onDone }) {
   const api = useApi();
   const [status, setStatus] = useState(report.status);
+  useEffect(() => { setStatus(report.status); }, [report.status]);
   const [remark, setRemark] = useState("");
   const [visibility, setVisibility] = useState("citizen");
   const [busy, setBusy] = useState(false);
@@ -19,12 +21,12 @@ function UpdateForm({ report, onDone }) {
     if (status === report.status && !remark.trim()) return toast.error("Choose a new status or write a remark");
     setBusy(true);
     try {
-      if (status !== report.status) await api.post(`/police/reports/${report.id}/status`, { status, remark: remark.trim() || null, visibility });
+      if (status !== report.status) await api.post(`/police/reports/${report.id}/status`, { status, expected_status: report.status, remark: remark.trim() || null, visibility });
       else await api.post(`/police/reports/${report.id}/remarks`, { remark: remark.trim(), visibility });
       toast.success("Case updated");
       setRemark("");
       onDone();
-    } catch (e) { toast.error(errMsg(e)); } finally { setBusy(false); }
+    } catch (e) { toast.error(errMsg(e)); onDone(); } finally { setBusy(false); }
   };
   return (
     <Card className="p-5 space-y-4" data-testid="police-update-form">
@@ -41,9 +43,10 @@ export default function PoliceReportDetail() {
   const { id } = useParams();
   const api = useApi();
   const [r, setR] = useState(null);
+  const [ev, setEv] = useState([]);
   const [err, setErr] = useState("");
   const load = useCallback(() => api.get(`/police/reports/${id}`).then(({ data }) => setR(data)).catch((e) => setErr(errMsg(e))), [api, id]);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(); api.get(`/police/reports/${id}/evidence`).then(({ data }) => setEv(data)).catch(() => {}); }, [load, api, id]);
 
   if (err) return <Card><Empty title="Report not available">{err}</Empty></Card>;
   if (!r) return <p className="text-slate-500">Loading…</p>;
@@ -60,6 +63,7 @@ export default function PoliceReportDetail() {
             <ReportFacts r={r} />
           </Card>
           <Card className="p-5 sm:p-6"><h2 className="font-bold text-blue-950 mb-5">Status history</h2><Timeline updates={r.updates} showVisibility /></Card>
+          <Card className="p-5 sm:p-6"><h2 className="font-bold text-blue-950 mb-3">Evidence ({ev.length})</h2><EvidenceList items={ev} empty="No evidence attached." /></Card>
         </div>
         <div className="space-y-4">
           <Card className="p-5 border-amber-200" data-testid="police-citizen-info">

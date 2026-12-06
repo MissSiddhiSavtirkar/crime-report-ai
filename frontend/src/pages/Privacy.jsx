@@ -8,6 +8,7 @@ const SECTIONS = [
   ["Who can see your reports", "Only you, the police station your report is routed to, and authorised administrators for routing and transfer. Other citizens and the public can never see your reports or identity. There is no public map and no anonymous reporting."],
   ["Administrator access", "Administrators can view citizen records only for necessary functions such as identity review. Every such access is recorded in an audit log."],
   ["Drafts", "Unsubmitted report drafts are private and are deleted automatically 24 hours after creation."],
+  ["Emergency SOS, location and recordings", "Location is shared only while an SOS you start is active, and only if you allow it. Audio is recorded only during an active SOS, only if you opted in and your browser grants microphone permission. Recordings and location history are kept in your private Evidence Vault and are visible only to you and the demo station assigned to that emergency. Guardian tracking links show only emergency status and location, expire automatically and stop working when the SOS ends."],
   ["Prototype status", "This is an independent hackathon prototype, not an official government or police service. Reports here are not FIRs and do not dispatch police."],
 ];
 

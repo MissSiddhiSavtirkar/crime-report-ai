@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card, PageTitle, IdentityBadge, Pill } from "@/components/common";
 import { ProfileForm } from "@/components/ProfileForm";
 import { GuardianManager } from "@/components/GuardianManager";
-import { EmergencyPrefsForm } from "@/components/EmergencyPrefsForm";
+import { EmergencyPrefsForm, SosPinForm } from "@/components/EmergencyPrefsForm";
 import { useMe } from "@/context/MeContext";
 
 const Verify = ({ ok, label }) => ok
@@ -29,7 +29,7 @@ export function Profile() {
       </Card>
       <Card className="p-5 sm:p-6"><h2 className="font-bold text-blue-950 mb-4">Personal information</h2><ProfileForm profile={p} onSaved={refresh} submitLabel="Save changes" /></Card>
       <div className="grid sm:grid-cols-2 gap-3">
-        <Button asChild variant="outline" className="h-12"><Link to="/citizen/sos" data-testid="profile-sos-link"><Siren className="h-4 w-4 mr-2" />SOS preferences</Link></Button>
+        <Button asChild variant="outline" className="h-12"><Link to="/citizen/sos/settings" data-testid="profile-sos-link"><Siren className="h-4 w-4 mr-2" />SOS preferences</Link></Button>
         <Button asChild variant="outline" className="h-12"><Link to="/citizen/guardians" data-testid="profile-guardians-link"><Users className="h-4 w-4 mr-2" />My guardians</Link></Button>
       </div>
       <Card className="p-5 text-sm text-slate-600"><p className="font-semibold text-blue-950 mb-1">Privacy</p>Your reports are visible only to you, the assigned demo station and authorised administrators. <Link to="/privacy" className="text-blue-600 font-semibold" data-testid="profile-privacy-link">Privacy notice</Link></Card>
@@ -41,7 +41,7 @@ export function Profile() {
 export function Guardians() {
   return (
     <div className="max-w-3xl" data-testid="guardians-page">
-      <PageTitle title="My trusted guardians" subtitle="People you trust in an emergency. Alerts to guardians arrive in Phase 2 — nobody is notified yet." />
+      <PageTitle title="My trusted guardians" subtitle="When you start an SOS, guardians with an email address get a private, expiring tracking link (if email delivery is configured)." />
       <GuardianManager />
     </div>
   );
@@ -51,8 +51,9 @@ export function SosSettings() {
   const { me, refresh } = useMe();
   return (
     <div className="max-w-3xl space-y-6" data-testid="sos-settings-page">
-      <PageTitle title="SOS settings" subtitle="Emergency SOS is planned for Phase 2. Your preferences are saved now so it's ready." />
+      <PageTitle title="SOS settings" subtitle="Choose how Emergency SOS behaves. Changes apply to your next SOS." />
       <Card className="p-5 sm:p-6"><EmergencyPrefsForm profile={me.profile} onSaved={refresh} /></Card>
+      <SosPinForm hasPin={!!me.profile.has_sos_pin} onSaved={refresh} />
       <div><h2 className="text-base md:text-lg font-bold text-blue-950 mb-3">Trusted guardians</h2><GuardianManager /></div>
     </div>
   );

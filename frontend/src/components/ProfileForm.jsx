@@ -12,7 +12,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 
 function validate(f) {
   const e = {};
-  if (!/^[A-Za-z][A-Za-z .'-]{1,99}$/.test(f.full_name.trim())) e.full_name = "Enter your full name (letters only)";
+  if (!/^[\p{L}][\p{L}\p{M} .'-]{1,99}$/u.test(f.full_name.trim())) e.full_name = "Enter your full name (letters in any language)";
   if (!f.dob) e.dob = "Enter your date of birth";
   else if (f.dob > today()) e.dob = "Date of birth cannot be in the future";
   if (!/^\+?[0-9][0-9 -]{6,16}$/.test(f.mobile.trim())) e.mobile = "Enter a valid mobile number";

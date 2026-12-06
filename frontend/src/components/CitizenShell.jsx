@@ -1,8 +1,9 @@
 import { NavLink, Outlet, Link } from "react-router-dom";
 import { UserButton } from "@clerk/react";
-import { Home, FileText, Mic, ShieldCheck, User, FilePlus2, Users, Phone, Siren, Archive } from "lucide-react";
+import { Home, FileText, Mic, ShieldCheck, User, FilePlus2, Users, Phone, Siren, Archive, Bell } from "lucide-react";
 import { Logo } from "@/components/Logo";
 import { NotificationsBell } from "@/components/NotificationsBell";
+import { SosProvider, useSos } from "@/components/sos/SosProvider";
 
 const MOBILE = [
   { to: "/citizen", label: "Home", icon: Home, end: true },
@@ -14,26 +15,40 @@ const MOBILE = [
 
 const SIDE = [
   MOBILE[0],
+  { to: "/citizen/sos", label: "Emergency SOS", icon: Siren },
   { to: "/citizen/report/new", label: "Report Crime", icon: FilePlus2 },
   MOBILE[1],
+  { to: "/citizen/evidence", label: "Evidence Vault", icon: Archive },
   { to: "/citizen/guardians", label: "My Guardians", icon: Users },
-  { to: "/citizen/sos", label: "SOS Settings", icon: Siren },
+  { to: "/citizen/notifications", label: "Notifications", icon: Bell },
   { to: "/citizen/help", label: "Emergency Help", icon: Phone },
   MOBILE[2],
   MOBILE[3],
-  { to: "/citizen/evidence", label: "Evidence Vault", icon: Archive },
   MOBILE[4],
 ];
+
+function SosIndicator() {
+  const { session } = useSos();
+  if (!session) return null;
+  const silent = session.mode === "silent";
+  return (
+    <Link to="/citizen/sos" data-testid="sos-indicator" className={`h-9 px-3 rounded-full text-xs font-bold flex items-center gap-1.5 ${silent ? "bg-slate-100 text-slate-700" : "bg-red-600 text-white"}`}>
+      <span className={`h-2 w-2 rounded-full ${silent ? "bg-slate-500" : "bg-white animate-pulse"}`} />{silent ? "Protected" : "SOS active"}
+    </Link>
+  );
+}
 
 const slug = (s) => s.toLowerCase().replace(/\s+/g, "-");
 
 export default function CitizenShell() {
   return (
+    <SosProvider>
     <div className="min-h-screen bg-[#F5F7FB] overflow-x-hidden">
       <header className="sticky top-0 z-30 bg-white/90 backdrop-blur border-b border-slate-200">
         <div className="max-w-7xl mx-auto h-16 px-4 flex items-center justify-between">
           <Link to="/citizen" data-testid="header-home-link"><Logo /></Link>
           <div className="flex items-center gap-1">
+            <SosIndicator />
             <NotificationsBell />
             <Link to="/citizen/profile" data-testid="header-profile-link" className="hidden sm:grid h-11 w-11 place-items-center rounded-xl hover:bg-slate-100"><User className="h-5 w-5 text-blue-950" /></Link>
             <div className="ml-1"><UserButton /></div>
@@ -65,5 +80,6 @@ export default function CitizenShell() {
         ))}
       </nav>
     </div>
+    </SosProvider>
   );
 }
