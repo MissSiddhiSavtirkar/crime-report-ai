@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import jsQR from "jsqr";
 import { Link2, QrCode, MessageSquareWarning, ImageUp, FileSearch, Loader2, Copy, FilePlus2, Trash2, Camera, ShieldCheck, ShieldAlert, ShieldQuestion, ShieldX, CloudOff } from "lucide-react";
@@ -27,7 +27,7 @@ function resultText(s) {
     r.stats ? `VirusTotal: ${r.stats.malicious || 0} malicious, ${r.stats.suspicious || 0} suspicious, ${r.stats.harmless || 0} harmless, ${r.stats.undetected || 0} undetected` : ""].filter(Boolean).join("\n");
 }
 
-export function ScanResult({ s }) {
+export function ScanResult({ s, extraAction }) {
   const st = STATUS[s.status] || STATUS.unknown;
   const r = s.result;
   const Icon = st.icon;
@@ -36,14 +36,14 @@ export function ScanResult({ s }) {
       <div className="flex items-center gap-2"><Icon className="h-6 w-6" /><p className="text-lg font-bold" data-testid="scan-status">{st.label}</p></div>
       <p className="text-sm">{st.note}</p>
       <p className="text-sm text-slate-600 break-all">Checked: <span className="font-mono">{s.summary}</span> · {fmtDate(s.created_at)}</p>
-      {r.type === "upi" && <div className="text-sm space-y-0.5"><p><b>UPI payee:</b> {r.payee_name || "—"} ({r.payee_vpa || "no ID"})</p><p><b>Amount requested:</b> {r.amount ? `₹${r.amount}` : "none"}</p>{r.note && <p><b>Note:</b> {r.note}</p>}<p className="text-xs text-slate-500">{r.note_on_verification}</p></div>}
+      {r.type === "upi" && <div className="text-sm space-y-0.5 bg-white/70 rounded-lg p-3"><p className="font-semibold text-blue-950">Decoded UPI payment details</p><p><b>Payee:</b> {r.payee_name || "—"} ({r.payee_vpa || "no ID"})</p><p><b>Amount:</b> {r.amount ? `₹${r.amount}` : "not pre-filled"}</p>{r.note && <p><b>Note:</b> {r.note}</p>}{r.info?.map((x) => <p key={x} className="text-slate-600">{x}</p>)}<p className="text-xs text-slate-500">{r.note_on_verification}</p></div>}
       {r.safe_browsing && <p className="text-sm"><b>Google Safe Browsing:</b> {r.safe_browsing.available ? (r.safe_browsing.matches.length ? r.safe_browsing.matches.join(", ") : "no known threat match") : r.safe_browsing.error}</p>}
       {r.url_check?.safe_browsing && <p className="text-sm"><b>Link check:</b> {r.url_check.safe_browsing.available ? (r.url_check.safe_browsing.matches.length ? r.url_check.safe_browsing.matches.join(", ") : "no known threat match") : r.url_check.safe_browsing.error}</p>}
       {r.stats && <p className="text-sm"><b>VirusTotal engines:</b> {r.stats.malicious || 0} malicious · {r.stats.suspicious || 0} suspicious · {r.stats.harmless || 0} harmless · {r.stats.undetected || 0} undetected{r.type ? ` · ${r.type}` : ""}</p>}
       {r.found === false && <p className="text-sm">VirusTotal has never seen this file. That does not make it safe — don't install files from people you don't trust.</p>}
       {r.error && <p className="text-sm">{r.error}</p>}
       {r.explanation && <p className="text-sm">{r.explanation}</p>}
-      <List title="Warning signs" items={r.warnings?.length ? r.warnings : r.indicators} />
+      <List title={s.status === "suspicious" || s.status === "dangerous" ? "Warning signs" : "Scan findings"} items={r.warnings?.length ? r.warnings : r.indicators} />
       {r.scam_types?.length > 0 && <div className="flex flex-wrap gap-1">{r.scam_types.map((t) => <Pill key={t} className="bg-white border">{t}</Pill>)}</div>}
       <List title="What to do" items={r.recommended_actions} />
       {r.links?.length > 0 && <List title="Links found in the message" items={r.links.map((l) => `${l.url} — ${STATUS[l.status].label}`)} />}
@@ -52,6 +52,7 @@ export function ScanResult({ s }) {
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" className="h-10" onClick={() => navigator.clipboard.writeText(resultText(s)).then(() => toast.success("Result copied"))} data-testid="scan-copy"><Copy className="h-4 w-4 mr-1" />Copy result</Button>
         <Button asChild variant="outline" className="h-10"><Link to={`/citizen/report/new?scan=${s.id}`} data-testid="scan-report"><FilePlus2 className="h-4 w-4 mr-1" />Report this as a crime</Link></Button>
+        {extraAction}
       </div>
     </Card>
   );
@@ -139,17 +140,27 @@ function MessageTab({ initial, onDone }) {
 }
 
 function ScreenshotTab({ initialFile, onDone }) {
+  const api = useApi();
+  const navigate = useNavigate();
   const [file, setFile] = useState(initialFile || null);
   const [consent, setConsent] = useState(false);
+  const [attaching, setAttaching] = useState(false);
   const { busy, res, run } = useScan(onDone);
   const submit = () => { const fd = new FormData(); fd.append("file", file); fd.append("consent", "true"); run("/cyber/screenshot", fd); };
+  const reportWithShot = async () => {
+    setAttaching(true);
+    try { const fd = new FormData(); fd.append("file", file); const { data } = await api.post("/evidence", fd); navigate(`/citizen/report/new?scan=${res.id}&evidence=${data.id}`); }
+    catch (e) { toast.error(errMsg(e)); setAttaching(false); }
+  };
+  const attachBtn = file && <Button variant="outline" className="h-10" disabled={attaching} onClick={reportWithShot} data-testid="scan-report-with-shot">{attaching ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <FilePlus2 className="h-4 w-4 mr-1" />}Report with this screenshot attached</Button>;
   return (<div className="space-y-3">
     <label className="inline-flex items-center h-12 px-4 rounded-md border bg-white cursor-pointer text-sm font-medium"><ImageUp className="h-4 w-4 mr-2" />{file ? file.name : "Choose screenshot (PNG/JPEG/WEBP, max 5 MB)"}
       <input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={(e) => setFile(e.target.files?.[0] || null)} data-testid="shot-upload" /></label>
     <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="h-5 w-5 mt-0.5" checked={consent} onChange={(e) => setConsent(e.target.checked)} data-testid="shot-consent" />
       I agree to send this screenshot to Google Gemini for analysis. It is not stored by CrimeReport-AI; only the result is saved to my private history.</label>
     <Go busy={busy} disabled={!file || !consent} onClick={submit} data-testid="shot-scan">Analyse screenshot</Go>
-    {res && <ScanResult s={res} />}
+    {res && <ScanResult s={res} extraAction={attachBtn} />}
+    {res && <p className="text-xs text-slate-500">"Report with this screenshot attached" stores the screenshot privately in your Evidence Vault, only if you tap it.</p>}
   </div>);
 }
 

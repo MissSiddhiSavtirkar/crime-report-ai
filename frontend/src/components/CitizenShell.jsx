@@ -68,6 +68,7 @@ export default function CitizenShell() {
         </aside>
         <main className="flex-1 min-w-0 px-4 py-6 lg:py-8 pb-28 lg:pb-10">
           <Outlet />
+          <p className="mt-10 text-xs text-slate-500 max-w-3xl" data-testid="citizen-disclaimer">CrimeReport-AI is a hackathon prototype, not an official police or government service. Stations and dispatch are simulated; complaint references are not FIR numbers; Cyber Shield is risk analysis, not guaranteed protection. Emergency: <a href="tel:112" className="font-semibold text-red-600">112</a> · Cyber fraud: <a href="tel:1930" className="font-semibold text-blue-600">1930</a> / cybercrime.gov.in</p>
         </main>
       </div>
       <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 grid grid-cols-5" data-testid="mobile-nav">

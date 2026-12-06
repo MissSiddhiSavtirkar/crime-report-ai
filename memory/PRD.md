@@ -10,6 +10,15 @@
 - Collections: users, citizen_profiles, police_stations, reports, report_drafts (TTL on expires_at + backend expiry filter), case_updates, emergency_contacts, notifications, audit_logs, counters.
 - In-memory rate limiting on report submit, drafts, profile, ID check, station create, password reset.
 
+## V1.0 Final Release (2026-12-06) — implemented; NOT functionally tested by agent (owner instruction)
+- Scan-to-complaint fills Description for all 5 scanners (lib/scanReport.js), AI findings marked unverified in Additional details; optional "Report with this screenshot attached" (explicit upload to Evidence Vault).
+- UPI: fixed amount is informational; warnings only for malformed IDs, bait/"receive money" notes, links, invalid amounts. "Scan findings" vs "Warning signs" heading.
+- Guardian AI: confirmations single-pending, 60s expiry, duplicate guardian-add guard; provider data disclosure.
+- Evidence picker shows full evidence cards with preview; SOS-to-report no longer auto-attaches recordings.
+- Police Emergency history with state filters; admin read-only provider availability check (/api/admin/integrations/verify); agent reset button now confirms overwrite.
+- Prototype disclaimers in citizen/staff shells; README V1.0; test admin account deleted; token script no longer creates admins; httpx pinned.
+- Deployment check flags (owner decisions): .gitignore excludes .env (kept for GitHub secrecy); report_drafts TTL index (kept, owner-required expiry).
+
 ## Master Build 2 (2026-12-06) — implemented; NOT functionally tested (owner tests manually)
 - Guardian AI: /citizen/guardian-ai (ElevenLabs @elevenlabs/react, backend signed URL /api/guardian/session, 10 client tools calling existing authorized APIs, on-screen confirmation for submit/SOS/add guardian). Admin button "Configure Guardian AI agent" (POST /api/admin/guardian-ai/sync) creates/updates client tools + prompt + first message in the owner's agent.
 - Cyber Shield (backend/cyber_ai.py, collection fraud_scans): URL (Safe Browsing + heuristics), QR/UPI (local jsQR decode, UPI parsing), message + screenshot (Gemini gemini-3-flash-preview with owner key), file hash (VirusTotal, hash computed in browser); history/delete; scan-to-report (?scan=id).

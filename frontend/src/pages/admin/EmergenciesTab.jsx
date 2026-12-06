@@ -11,6 +11,20 @@ const Ok = ({ v, label }) => (
   <span className="flex items-center gap-1.5 text-sm">{v ? <CheckCircle2 className="h-4 w-4 text-emerald-600" /> : <XCircle className="h-4 w-4 text-slate-400" />}{label}</span>
 );
 
+function VerifyProviders() {
+  const api = useApi();
+  const [res, setRes] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const run = async () => { setBusy(true); try { setRes((await api.get("/admin/integrations/verify")).data); } catch (e) { toast.error(errMsg(e)); } finally { setBusy(false); } };
+  return (
+    <div className="pt-2 border-t">
+      <p className="text-xs text-slate-500 mb-2">Ticks above only mean a key is configured. Check live availability (read-only, changes nothing):</p>
+      <Button variant="outline" className="h-10" onClick={run} disabled={busy} data-testid="verify-providers">{busy ? "Checking…" : "Check provider availability"}</Button>
+      {res && <div className="text-sm mt-2 space-y-0.5" data-testid="verify-providers-result">{Object.entries(res).map(([k, v]) => <p key={k}><Ok v={v === "verified"} label={`${k}: ${v}`} /></p>)}</div>}
+    </div>
+  );
+}
+
 function SyncAgent() {
   const api = useApi();
   const [busy, setBusy] = useState(false);
@@ -22,7 +36,7 @@ function SyncAgent() {
   };
   return (
     <div className="pt-2 border-t">
-      <Button variant="outline" className="h-10" onClick={run} disabled={busy} data-testid="guardian-ai-sync">{busy ? "Configuring…" : "Configure Guardian AI agent (prompt + tools)"}</Button>
+      <Button variant="outline" className="h-10" onClick={() => { if (window.confirm("This overwrites the ElevenLabs agent's prompt, first message and tool list with the app defaults. Your working configuration (voice, languages, custom prompt) may change. Continue?")) run(); }} disabled={busy} data-testid="guardian-ai-sync">{busy ? "Configuring…" : "Reset Guardian AI agent to app defaults"}</Button>
       {rep && <div className="text-xs mt-2 space-y-0.5" data-testid="guardian-ai-sync-report"><p>Agent: {rep.agent}</p>{Object.entries(rep.tools).map(([k, v]) => <p key={k}>{k}: {v}</p>)}</div>}
     </div>
   );
@@ -44,6 +58,7 @@ function Integrations() {
         {Object.entries(d.build2).map(([k, v]) => <Ok key={k} v={v} label={k} />)}
       </div>
       <SyncAgent />
+      <VerifyProviders />
     </Card>
   );
 }

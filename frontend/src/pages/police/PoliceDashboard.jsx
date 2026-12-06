@@ -6,7 +6,7 @@ import { Card, NativeSelect, StatusBadge, Empty } from "@/components/common";
 import { CATEGORIES, STATUSES } from "@/lib/constants";
 import { useApi, fmtDate } from "@/lib/api";
 import { useMe } from "@/context/MeContext";
-import { EmergencyPanel, AnalyticsCard } from "@/pages/police/PoliceEmergency";
+import { EmergencyPanel, AnalyticsCard, EmergencyHistory } from "@/pages/police/PoliceEmergency";
 
 export function useVisiblePolling(fn, ms = 4000) {
   useEffect(() => {
@@ -90,6 +90,7 @@ export default function PoliceDashboard() {
         {rows?.length === 0 && <Empty title="No reports match">New reports routed to your station appear here automatically.</Empty>}
       </Card>
       <AnalyticsCard a={analytics} />
+      <EmergencyHistory />
       <p className="text-xs text-slate-500 flex items-center gap-1"><Info className="h-3 w-3" />Response actions are recorded demonstration steps. This prototype is not connected to real police systems.</p>
     </div>
   );

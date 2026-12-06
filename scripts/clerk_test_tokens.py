@@ -13,8 +13,7 @@ from pymongo import MongoClient
 load_dotenv("/app/backend/.env")
 SK = os.environ["CLERK_SECRET_KEY"]
 PW = "T-" + secrets.token_urlsafe(18)  # random: test accounts are reached only via tokens, never a shared password
-USERS = {"admin": "cr_admin+clerk_test@example.com", "citizen_a": "cr_citizen_a+clerk_test@example.com",
-         "citizen_b": "cr_citizen_b+clerk_test@example.com"}
+USERS = {"citizen_a": "cr_citizen_a+clerk_test@example.com", "citizen_b": "cr_citizen_b+clerk_test@example.com"}
 
 
 def bapi(path, body=None, method=None):
@@ -40,8 +39,6 @@ db = MongoClient(os.environ["MONGO_URL"])[os.environ["DB_NAME"]]
 out = {}
 for key, email in USERS.items():
     uid = ensure(email)
-    if key == "admin":
-        db.users.update_one({"user_id": uid}, {"$set": {"role": "admin", "env": "preview", "email": email}}, upsert=True)
     out[key] = {"user_id": uid, "email": email, "token": token(uid)}
 for st in db.police_stations.find({"email": {"$regex": r"\+clerk_test@"}}):
     out["station_" + st["station_code"]] = {"user_id": st["clerk_user_id"], "email": st["email"], "token": token(st["clerk_user_id"])}

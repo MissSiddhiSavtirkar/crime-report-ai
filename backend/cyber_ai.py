@@ -201,14 +201,24 @@ def build_router(c):
         if txt.lower().startswith("upi://"):
             q = {k.lower(): v[0] for k, v in parse_qs(urlparse(txt).query).items()}
             res.update(type="upi", payee_vpa=q.get("pa"), payee_name=q.get("pn"), amount=q.get("am"), currency=q.get("cu", "INR"), note=q.get("tn"))
+            info = []
             if q.get("am"):
-                flags.append(f"Requests a fixed payment of ₹{q['am']} — scanning a QR is never needed to RECEIVE money")
+                info.append(f"Fixed amount of ₹{q['am']} is pre-filled (normal for shop/merchant QR codes). Paying always sends money OUT of your account.")
             if not q.get("pa") or not re.match(r"^[\w.\-]{2,256}@[a-zA-Z]{2,64}$", q.get("pa", "")):
                 flags.append("Payee UPI ID is missing or malformed")
-            if any(w in (q.get("tn", "") + q.get("pn", "")).lower() for w in BAIT_WORDS):
-                flags.append("Payment note/name uses bait words (refund, prize, KYC…)")
-            status = "suspicious" if flags else "unknown"
-            res["note_on_verification"] = "CrimeReport-AI cannot verify who owns a UPI ID or bank account."
+            text = (q.get("tn", "") + " " + q.get("pn", "")).lower()
+            if any(w in text for w in BAIT_WORDS + ["receive", "claim", "win"]):
+                flags.append("Payment note or payee name suggests you will receive money, a refund, prize or KYC fix — a common scam trick")
+            if re.search(r"https?://|www\.", text):
+                flags.append("Payment note contains a web link")
+            try:
+                if q.get("am") and float(q["am"]) <= 0:
+                    flags.append("Requested amount is invalid")
+            except ValueError:
+                flags.append("Requested amount is not a valid number")
+            status = "suspicious" if flags else "safe"
+            res["info"] = info
+            res["note_on_verification"] = "CrimeReport-AI cannot verify who owns a UPI ID or bank account. Check the payee name in your UPI app before paying."
         elif re.match(r"^(https?://|www\.)", txt, re.I):
             u = normalize_url(txt)
             status, url_res = await check_url(u)
@@ -306,6 +316,57 @@ def build_router(c):
         await db.ai_sessions.insert_one({"id": new_id(), "citizen_id": member["user_id"], "started_at": now()})
         return {"signed_url": resp.json()["signed_url"],
                 "dynamic_variables": {"user_name": (p.get("full_name") or "there").split(" ")[0], "preferred_language": p.get("language", "English")}}
+
+    @r.get("/admin/integrations/verify", dependencies=[c.rate_limit("integ_verify", 3, 60)])
+    async def verify_integrations(member: dict = Depends(c.admin_only)):
+        """Read-only reachability checks; never returns key values and never changes provider configuration."""
+        env = os.environ.get
+        checks = {}
+
+        async def probe(name, fn):
+            try:
+                checks[name] = await fn()
+            except Exception:
+                checks[name] = "unreachable"
+
+        async with httpx.AsyncClient(timeout=12) as cl:
+            async def el():
+                if not (env("ELEVENLABS_API_KEY") and env("ELEVENLABS_AGENT_ID")):
+                    return "not configured"
+                rr = await cl.get(f"{EL_BASE}/convai/agents/{env('ELEVENLABS_AGENT_ID')}", headers={"xi-api-key": env("ELEVENLABS_API_KEY")})
+                return "verified" if rr.status_code < 300 else f"error {rr.status_code}"
+
+            async def sb():
+                if not env("SAFE_BROWSING_API_KEY"):
+                    return "not configured"
+                res = await safe_browsing("https://example.com/")
+                return "verified" if res["available"] else res["error"]
+
+            async def gm():
+                if not env("GEMINI_API_KEY"):
+                    return "not configured"
+                rr = await cl.get("https://generativelanguage.googleapis.com/v1beta/models", params={"key": env("GEMINI_API_KEY"), "pageSize": 1})
+                return "verified" if rr.status_code < 300 else f"error {rr.status_code}"
+
+            async def vt():
+                if not env("VIRUSTOTAL_API_KEY"):
+                    return "not configured"
+                rr = await cl.get("https://www.virustotal.com/api/v3/popular_threat_categories", headers={"x-apikey": env("VIRUSTOTAL_API_KEY")})
+                return "verified" if rr.status_code < 300 else "rate limited" if rr.status_code == 429 else f"error {rr.status_code}"
+
+            async def rs():
+                if not (env("RESEND_API_KEY") and env("RESEND_FROM_EMAIL")):
+                    return "not configured"
+                rr = await cl.get("https://api.resend.com/domains", headers={"Authorization": f"Bearer {env('RESEND_API_KEY')}"})
+                if rr.status_code >= 300:
+                    return "key valid for sending only" if rr.status_code in (401, 403) else f"error {rr.status_code}"
+                dom = env("RESEND_FROM_EMAIL").split("@")[-1].strip("> ").lower()
+                st = next((d.get("status") for d in rr.json().get("data", []) if d.get("name", "").lower() == dom), None)
+                return "verified" if st == "verified" else f"sender domain {dom}: {st or 'not added in Resend'}"
+
+            for n, f in (("ElevenLabs agent", el), ("Google Safe Browsing", sb), ("Gemini", gm), ("VirusTotal", vt), ("Resend", rs)):
+                await probe(n, f)
+        return checks
 
     @r.post("/admin/guardian-ai/sync")
     async def sync_agent(member: dict = Depends(c.admin_only)):

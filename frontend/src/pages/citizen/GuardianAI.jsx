@@ -15,6 +15,7 @@ const REQUIRED = ["category", "title", "description", "address", "district"];
 const FIELDS = ["category", "title", "description", "incident_date", "incident_time", "address", "district", "additional_details"];
 const LIMITS = { title: 120, description: 5000, address: 300, district: 80, additional_details: 2000 };
 const j = (o) => JSON.stringify(o);
+const NOT_CONFIRMED = (ok) => (ok === null ? "Another confirmation is already waiting on screen. Ask the user to answer it first." : "User did not confirm (or the confirmation expired after 60 seconds). Nothing was done.");
 
 function cleanDraft(p) {
   const d = {};
@@ -43,6 +44,7 @@ function Orb({ state }) {
 
 function useTools({ api, nav, sos, ask }) {
   const draft = useRef({ id: null, data: {} });
+  const added = useRef(new Set());
   return useMemo(() => ({
     navigate_to: async ({ page }) => { if (!PAGES[page]) return "Unknown page"; nav(PAGES[page]); return `Opened ${page}`; },
     save_report_draft: async (p) => {
@@ -61,7 +63,7 @@ function useTools({ api, nav, sos, ask }) {
       const missing = REQUIRED.filter((k) => !data[k]);
       if (missing.length) return j({ error: "Missing required details", missing });
       const ok = await ask({ title: "Submit this complaint?", tone: "blue", lines: [`${data.category}: ${data.title}`, data.description, `${data.address}, ${data.district}`, `${data.incident_date || "date not given"} ${data.incident_time || ""}`] });
-      if (!ok) return j({ submitted: false, note: "User declined. The draft stays private in My Reports for 24 hours." });
+      if (!ok) return j({ submitted: false, note: ok === null ? NOT_CONFIRMED(ok) : "User declined. The draft stays private in My Reports for 24 hours." });
       try {
         const { data: r } = await api.post("/reports", { ...data, idempotency_key: `ai-${d.id}`, draft_id: d.id });
         draft.current = { id: null, data: {} };
@@ -82,7 +84,7 @@ function useTools({ api, nav, sos, ask }) {
     activate_sos: async () => {
       if (sos.session) return "An SOS is already active.";
       const ok = await ask({ title: "Start Emergency SOS now?", tone: "red", lines: ["Alerts your demo station or the admin queue and your guardians.", "For immediate danger, also call 112."] });
-      if (!ok) return "User did not confirm. SOS not started.";
+      if (!ok) return NOT_CONFIRMED(ok);
       const s = await sos.start("guardian_ai");
       return s ? `SOS started in ${s.mode} mode. Routed to ${s.station_id ? "a demo station" : "the admin review queue"}.` : "SOS could not be sent. Tell the user to call 112.";
     },
@@ -92,9 +94,11 @@ function useTools({ api, nav, sos, ask }) {
     },
     add_guardian: async (p) => {
       const body = { name: String(p?.name || "").trim(), relationship: String(p?.relationship || "").trim(), mobile: String(p?.mobile || "").replace(/[^\d+ -]/g, ""), email: String(p?.email || "").trim() || null };
+      const key = j(body);
+      if (added.current.has(key)) return "This guardian was already added in this conversation.";
       const ok = await ask({ title: "Add this trusted guardian?", tone: "blue", lines: [`${body.name} (${body.relationship})`, body.mobile, body.email || "no email"] });
-      if (!ok) return "User did not confirm. Nothing was changed.";
-      try { await api.post("/contacts", body); return "Guardian added."; } catch (e) { return j({ error: errMsg(e) }); }
+      if (!ok) return NOT_CONFIRMED(ok);
+      try { await api.post("/contacts", body); added.current.add(key); return "Guardian added."; } catch (e) { return j({ error: errMsg(e) }); }
     },
     get_emergency_history: async () => {
       const { data } = await api.get("/sos");
@@ -134,7 +138,16 @@ function GuardianAI() {
   const [busy, setBusy] = useState(false);
   const [thinking, setThinking] = useState(false);
   const [confirm, setConfirm] = useState(null);
-  const ask = useCallback((c) => new Promise((resolve) => setConfirm({ ...c, resolve })), []);
+  const pending = useRef(false);
+  const ask = useCallback((c) => {
+    if (pending.current) return Promise.resolve(null);
+    pending.current = true;
+    return new Promise((resolve) => {
+      const finish = (v) => { clearTimeout(t); pending.current = false; setConfirm(null); resolve(v); };
+      const t = setTimeout(() => finish(false), 60000);
+      setConfirm({ ...c, resolve: finish });
+    });
+  }, []);
   const clientTools = useTools({ api, nav, sos, ask });
   const conv = useConversation({
     clientTools,
@@ -144,7 +157,7 @@ function GuardianAI() {
       setThinking(who === "user");
       setLines((l) => [...l.slice(-60), { who: who === "user" ? "You" : "Guardian AI", text: m.message }]);
     },
-    onError: (e) => setErr(typeof e === "string" ? e : e?.message || "Voice connection error"),
+    onError: (e) => { setErr(typeof e === "string" ? e : e?.message || "Voice connection error. You can retry, or use the manual options below."); setThinking(false); },
     onDisconnect: () => setThinking(false),
   });
   const connected = conv.status === "connected";
@@ -162,7 +175,7 @@ function GuardianAI() {
       await conv.startSession({ signedUrl: data.signed_url, dynamicVariables: data.dynamic_variables });
     } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
   };
-  const answer = (v) => { confirm?.resolve(v); setConfirm(null); };
+  const answer = (v) => { confirm?.resolve(v); };
 
   return (
     <div className="max-w-3xl mx-auto space-y-4" data-testid="guardian-ai-page">
@@ -199,7 +212,7 @@ function GuardianAI() {
           <Button asChild variant="outline" className="h-12 text-red-700"><Link to="/citizen/sos"><Siren className="h-4 w-4 mr-2" />Emergency SOS</Link></Button>
           <Button asChild variant="outline" className="h-12"><a href="tel:112"><Phone className="h-4 w-4 mr-2" />Call 112</a></Button>
         </div>
-        <p className="text-xs text-slate-500 mt-3">Voice is processed by ElevenLabs while you talk. Guardian AI is a prototype assistant; it is not the police and complaint references are not FIR numbers.</p>
+        <p className="text-xs text-slate-500 mt-3">Your voice and the conversation are processed by ElevenLabs (and its language model) to run Guardian AI; ElevenLabs may keep conversation records according to the agent's retention settings. CrimeReport-AI does not store the transcript. Guardian AI is a prototype assistant; it is not the police and complaint references are not FIR numbers. In danger, call 112.</p>
       </Card>
       <ConfirmDialog c={confirm} onAnswer={answer} />
     </div>

@@ -43,6 +43,43 @@ export function EmergencyPanel({ rows, base = "/police/emergencies" }) {
   );
 }
 
+export const emState = (s) => {
+  if (s.status === "active") return s.last_location?.server_ts && isStale(s.last_location.server_ts, 90) ? "connection_lost" : "active";
+  if (s.case_resolved) return "resolved";
+  return s.safety_status === "confirmed" ? "safe" : "unconfirmed";
+};
+const EM_FILTERS = { all: "All emergencies", active: "Active", connection_lost: "Connection lost", unconfirmed: "Ended · safety unconfirmed", safe: "Safety confirmed", resolved: "Resolved by station" };
+
+export function EmergencyHistory() {
+  const api = useApi();
+  const [rows, setRows] = useState(null);
+  const [f, setF] = useState("all");
+  const [err, setErr] = useState("");
+  const load = useCallback(() => api.get("/police/emergencies", { params: { scope: "all" } }).then(({ data }) => { setRows(data); setErr(""); }).catch((e) => setErr(errMsg(e))), [api]);
+  useEffect(() => { load(); const t = setInterval(() => document.visibilityState === "visible" && load(), 10000); return () => clearInterval(t); }, [load]);
+  const shown = (rows || []).filter((s) => f === "all" || emState(s) === f);
+  return (
+    <Card className="p-4" data-testid="police-emergency-history">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+        <h2 className="font-bold text-blue-950">Emergency history</h2>
+        <select className="h-10 rounded-md border px-3 text-sm bg-white" value={f} onChange={(e) => setF(e.target.value)} data-testid="emergency-history-filter" aria-label="Filter emergencies">
+          {Object.entries(EM_FILTERS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+      </div>
+      {err && <p className="text-sm text-red-700">Could not load emergencies: {err}</p>}
+      {!rows && !err && <p className="text-sm text-slate-500">Loading…</p>}
+      {rows && shown.length === 0 && <p className="text-sm text-slate-500">No emergencies in this category.</p>}
+      <div className="space-y-2 max-h-[28rem] overflow-y-auto">
+        {shown.map((s) => (
+          <Link key={s.id} to={`/police/emergencies/${s.id}`} data-testid="emergency-history-row" className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-xl border hover:border-blue-300 bg-white">
+            <div><p className="font-semibold text-blue-950">{s.citizen_name} · <span className="capitalize">{s.mode}</span> SOS</p>
+              <p className="text-xs text-slate-500">{fmtDate(s.started_at)}{s.ended_at ? ` → ${fmtDate(s.ended_at)}` : ""} · {s.evidence_count ?? 0} evidence · {s.response_status}</p></div>
+            <ConnBadge s={s} />
+          </Link>))}
+      </div>
+    </Card>
+  );
+}
+
 export function AnalyticsCard({ a }) {
   if (!a) return null;
   const max = Math.max(1, ...a.categories.map((c) => c.count));

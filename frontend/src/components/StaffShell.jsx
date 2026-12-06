@@ -27,7 +27,7 @@ export default function StaffShell() {
           </div>
         </div>
       </header>
-      <main className="max-w-7xl mx-auto px-4 py-6 lg:py-8"><Outlet /></main>
+      <main className="max-w-7xl mx-auto px-4 py-6 lg:py-8"><Outlet /><p className="mt-10 text-xs text-slate-500">Hackathon prototype — demonstration stations and response actions only; not connected to real police dispatch or government systems.</p></main>
     </div>
   );
 }

@@ -9,6 +9,8 @@ import { Card, Field, NativeSelect, PageTitle } from "@/components/common";
 import { CATEGORIES, DISTRICT_HINT } from "@/lib/constants";
 import { useApi, errMsg } from "@/lib/api";
 import { reverseDistrict } from "@/lib/geo";
+import { scanToReport } from "@/lib/scanReport";
+import { EvidenceItem } from "@/components/EvidenceItem";
 
 const EMPTY = { category: "", title: "", description: "", incident_date: "", incident_time: "", address: "", district: "", latitude: null, longitude: null, additional_details: "", evidence_ids: [], sos_id: null };
 const IDEM_STORE = "cr-report-idem";
@@ -20,9 +22,8 @@ function EvidencePicker({ items, f, setF }) {
       <p className="font-semibold text-blue-950">Attach evidence (optional)</p>
       <p className="text-sm text-slate-500 mb-3">Choose items from your Evidence Vault. <Link to="/citizen/evidence" className="text-blue-600 font-semibold">Upload new files</Link> there first.</p>
       {items.length === 0 ? <p className="text-sm text-slate-500">No unattached evidence available.</p> : (
-        <div className="space-y-2 max-h-56 overflow-y-auto">{items.map((e) => (
-          <label key={e.id} className="flex items-center gap-3 text-sm"><input type="checkbox" className="h-5 w-5" checked={f.evidence_ids.includes(e.id)} onChange={() => toggle(e.id)} data-testid="report-evidence-checkbox" />
-            <span className="truncate">{e.original_filename}</span></label>))}</div>)}
+        <div className="space-y-2 max-h-96 overflow-y-auto">{items.map((e) => (
+          <EvidenceItem key={e.id} e={e} actions={<label className="flex items-center gap-2 h-9 px-3 rounded-md border text-sm font-medium cursor-pointer"><input type="checkbox" className="h-5 w-5" checked={f.evidence_ids.includes(e.id)} onChange={() => toggle(e.id)} data-testid="report-evidence-checkbox" />Attach</label>} />))}</div>)}
     </Card>
   );
 }
@@ -131,10 +132,11 @@ export default function ReportForm() {
     const scanId = params.get("scan");
     if (scanId && !draftId) {
       api.get(`/cyber/history/${scanId}`).then(({ data: s }) => {
-        const r = s.result;
-        setF((cur) => ({ ...cur, category: "Cyber fraud", title: cur.title || `Suspicious ${s.kind === "qr" ? "QR/UPI code" : s.kind} reported via Cyber Shield`.slice(0, 120),
-          additional_details: cur.additional_details || `Cyber Shield result (${s.status}) on ${new Date(s.created_at).toLocaleString()}: ${s.summary}. ${r.explanation || (r.warnings || []).join("; ")}`.slice(0, 2000) }));
-        toast.success("Pre-filled from your Cyber Shield scan. Describe what happened and review before submitting.");
+        const pre = scanToReport(s);
+        const ev = params.get("evidence");
+        setF((cur) => ({ ...cur, category: pre.category, title: cur.title || pre.title, description: cur.description || pre.description,
+          additional_details: cur.additional_details || pre.additional_details, evidence_ids: ev && !cur.evidence_ids.includes(ev) ? [...cur.evidence_ids, ev] : cur.evidence_ids }));
+        toast.success("Pre-filled from your Cyber Shield scan. Edit the description, add date and place, then review.");
       }).catch((e) => toast.error(errMsg(e)));
     }
     const sosId = params.get("sos");
@@ -145,10 +147,10 @@ export default function ReportForm() {
       const loc = s.last_location;
       setF((cur) => ({ ...cur, sos_id: s.id, district: s.district || cur.district,
         incident_date: `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`, incident_time: `${pad(t.getHours())}:${pad(t.getMinutes())}`,
-        latitude: loc?.latitude ?? null, longitude: loc?.longitude ?? null, evidence_ids: s.evidence.map((x) => x.id).slice(0, 20),
+        latitude: loc?.latitude ?? null, longitude: loc?.longitude ?? null,
         description: cur.description || `Emergency SOS activated at ${t.toLocaleString()}${s.ended_at ? `, ended at ${new Date(s.ended_at).toLocaleString()}` : ""}. What happened: `,
         additional_details: cur.additional_details || `Linked emergency session with ${s.location_count} location points and ${s.evidence.length} evidence item(s).` }));
-      toast.success("Pre-filled from your emergency session. Please review and complete it.");
+      toast.success("Pre-filled from your emergency session. Choose any recordings to attach below, then review.");
     }).catch((e) => toast.error(errMsg(e)));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
