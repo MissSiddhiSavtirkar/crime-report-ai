@@ -7,15 +7,16 @@ import { Button } from "@/components/ui/button";
 import { Field, NativeSelect, Pill } from "@/components/common";
 import { LANGUAGES } from "@/lib/constants";
 import { useApi, errMsg } from "@/lib/api";
+import { MobileInput, validMobile, MOBILE_IN_MSG, hasLetters } from "@/components/MobileInput";
 
 const today = () => new Date().toISOString().slice(0, 10);
 
 function validate(f) {
   const e = {};
-  if (!/^[\p{L}][\p{L}\p{M} .'-]{1,99}$/u.test(f.full_name.trim())) e.full_name = "Enter your full name (letters in any language)";
-  if (!f.dob) e.dob = "Enter your date of birth";
+  if (!/^[\p{L}][\p{L}\p{M} .'-]{1,99}$/u.test(f.full_name.trim()) || !hasLetters(f.full_name)) e.full_name = "Enter your full name (letters in any language)";
+  if (!f.dob || Number.isNaN(Date.parse(f.dob)) || f.dob < "1900-01-01") e.dob = "Enter a valid date of birth";
   else if (f.dob > today()) e.dob = "Date of birth cannot be in the future";
-  if (!/^\+?[0-9][0-9 -]{6,16}$/.test(f.mobile.trim())) e.mobile = "Enter a valid mobile number";
+  if (!validMobile(f.mobile)) e.mobile = MOBILE_IN_MSG;
   return e;
 }
 
@@ -48,15 +49,15 @@ export const ProfileForm = ({ profile, onSaved, submitLabel = "Save and continue
 
   return (
     <form onSubmit={submit} className="space-y-5" data-testid="profile-form" noValidate>
-      <Field label="Full name (as on your ID card)" htmlFor="full_name" error={errors.full_name}>
+      <Field label="Full name (as on your ID card) *" htmlFor="full_name" error={errors.full_name}>
         <Input id="full_name" className="h-11 text-base" value={f.full_name} onChange={set("full_name")} data-testid="profile-full-name" />
       </Field>
       <div className="grid sm:grid-cols-2 gap-5">
-        <Field label="Date of birth" htmlFor="dob" error={errors.dob}>
+        <Field label="Date of birth *" htmlFor="dob" error={errors.dob}>
           <Input id="dob" type="date" max={today()} className="h-11 text-base" value={f.dob} onChange={set("dob")} data-testid="profile-dob" />
         </Field>
-        <Field label="Mobile number" htmlFor="mobile" error={errors.mobile}>
-          <Input id="mobile" inputMode="tel" placeholder="+91 98765 43210" className="h-11 text-base" value={f.mobile} onChange={set("mobile")} data-testid="profile-mobile" />
+        <Field label="Mobile number *" htmlFor="mobile" error={errors.mobile}>
+          <MobileInput id="mobile" value={f.mobile} onChange={set("mobile")} testid="profile-mobile" invalid={!!errors.mobile} />
         </Field>
       </div>
       <div className="grid sm:grid-cols-2 gap-5">

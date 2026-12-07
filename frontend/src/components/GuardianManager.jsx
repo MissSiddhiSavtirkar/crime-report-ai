@@ -6,15 +6,16 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Card, Field, Empty } from "@/components/common";
 import { useApi, errMsg } from "@/lib/api";
+import { MobileInput, validMobile, MOBILE_IN_MSG, EMAIL_RE, hasLetters } from "@/components/MobileInput";
 
 const EMPTY = { name: "", relationship: "", mobile: "", email: "" };
 
 function validate(f) {
   const e = {};
-  if (f.name.trim().length < 2) e.c_name = "Enter a name";
-  if (f.relationship.trim().length < 2) e.c_rel = "Enter the relationship";
-  if (!/^\+?[0-9][0-9 -]{6,16}$/.test(f.mobile.trim())) e.c_mobile = "Enter a valid mobile number";
-  if (f.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email.trim())) e.c_email = "Enter a valid email";
+  if (f.name.trim().length < 2 || !hasLetters(f.name)) e.c_name = "Enter a name";
+  if (f.relationship.trim().length < 2 || !hasLetters(f.relationship)) e.c_rel = "Enter the relationship";
+  if (!validMobile(f.mobile)) e.c_mobile = MOBILE_IN_MSG;
+  if (f.email && !EMAIL_RE.test(f.email.trim())) e.c_email = "Enter a valid email";
   return e;
 }
 
@@ -41,9 +42,9 @@ function ContactDialog({ open, onClose, initial, onSave }) {
           <DialogDescription>Saved privately to your account. Add an email so they can receive SOS alerts with a private tracking link.</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="space-y-4" noValidate>
-          <Field label="Name" htmlFor="c_name" error={errors.c_name}><Input id="c_name" className="h-11" value={f.name} onChange={set("name")} data-testid="contact-name" /></Field>
-          <Field label="Relationship" htmlFor="c_rel" error={errors.c_rel}><Input id="c_rel" placeholder="Mother, Friend…" className="h-11" value={f.relationship} onChange={set("relationship")} data-testid="contact-relationship" /></Field>
-          <Field label="Mobile number" htmlFor="c_mobile" error={errors.c_mobile}><Input id="c_mobile" inputMode="tel" className="h-11" value={f.mobile} onChange={set("mobile")} data-testid="contact-mobile" /></Field>
+          <Field label="Name *" htmlFor="c_name" error={errors.c_name}><Input id="c_name" className="h-11" value={f.name} onChange={set("name")} data-testid="contact-name" /></Field>
+          <Field label="Relationship *" htmlFor="c_rel" error={errors.c_rel}><Input id="c_rel" placeholder="Mother, Friend…" className="h-11" value={f.relationship} onChange={set("relationship")} data-testid="contact-relationship" /></Field>
+          <Field label="Mobile number *" htmlFor="c_mobile" error={errors.c_mobile}><MobileInput id="c_mobile" value={f.mobile} onChange={set("mobile")} testid="contact-mobile" invalid={!!errors.c_mobile} /></Field>
           <Field label="Email (optional)" htmlFor="c_email" error={errors.c_email}><Input id="c_email" type="email" className="h-11" value={f.email} onChange={set("email")} data-testid="contact-email" /></Field>
           <Button type="submit" disabled={busy} className="w-full h-12 bg-blue-600 hover:bg-blue-700" data-testid="contact-save">
             {busy && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}Save guardian

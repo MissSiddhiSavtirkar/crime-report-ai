@@ -11,6 +11,7 @@ import { useApi, errMsg } from "@/lib/api";
 import { reverseDistrict } from "@/lib/geo";
 import { scanToReport } from "@/lib/scanReport";
 import { EvidenceItem } from "@/components/EvidenceItem";
+import { hasLetters } from "@/components/MobileInput";
 
 const EMPTY = { category: "", title: "", description: "", incident_date: "", incident_time: "", address: "", district: "", latitude: null, longitude: null, additional_details: "", evidence_ids: [], sos_id: null };
 const IDEM_STORE = "cr-report-idem";
@@ -31,11 +32,12 @@ const today = () => new Date().toISOString().slice(0, 10);
 
 function validate(f) {
   const e = {};
+  const online = f.category === "Cyber fraud";
   if (!f.category) e.category = "Choose a category";
-  if (f.title.trim().length < 3) e.title = "Give a short title (at least 3 characters)";
-  if (f.description.trim().length < 10) e.description = "Describe what happened (at least 10 characters)";
-  if (f.address.trim().length < 3) e.address = "Enter the place or a nearby landmark";
-  if (f.district.trim().length < 2) e.district = "Enter the district";
+  if (f.title.trim().length < 3 || !hasLetters(f.title)) e.title = "Give a short title (at least 3 characters, with words)";
+  if (f.description.trim().length < 10 || !hasLetters(f.description, 5)) e.description = "Describe what happened (at least 10 characters)";
+  if (!online && f.address.trim().length < 3) e.address = "Enter the place or a nearby landmark";
+  if (!online && f.district.trim().length < 2) e.district = "Enter the district";
   if (f.incident_date && f.incident_date > today()) e.incident_date = "Date cannot be in the future";
   return e;
 }
@@ -63,8 +65,8 @@ function FormFields({ f, set, errors, locate, locating }) {
         <Field label="Date (if known)" htmlFor="incident_date" error={errors.incident_date}><Input id="incident_date" type="date" max={today()} className="h-11" value={f.incident_date || ""} onChange={set("incident_date")} data-testid="report-date" /></Field>
         <Field label="Time (if known)" htmlFor="incident_time"><Input id="incident_time" type="time" className="h-11" value={f.incident_time || ""} onChange={set("incident_time")} data-testid="report-time" /></Field>
       </div>
-      <Field label="Place / address *" htmlFor="address" error={errors.address}><Input id="address" maxLength={300} className="h-11 text-base" value={f.address} onChange={set("address")} placeholder="Street, area or nearby landmark" data-testid="report-address" /></Field>
-      <Field label="District *" htmlFor="district" error={errors.district} hint={DISTRICT_HINT}><Input id="district" maxLength={80} className="h-11 text-base" value={f.district} onChange={set("district")} data-testid="report-district" /></Field>
+      <Field label={f.category === "Cyber fraud" ? "Place / address (optional for online fraud)" : "Place / address *"} htmlFor="address" error={errors.address}><Input id="address" maxLength={300} className="h-11 text-base" value={f.address} onChange={set("address")} placeholder="Street, area or nearby landmark" data-testid="report-address" /></Field>
+      <Field label={f.category === "Cyber fraud" ? "District (optional — if empty, an admin assigns a station)" : "District *"} htmlFor="district" error={errors.district} hint={DISTRICT_HINT}><Input id="district" maxLength={80} className="h-11 text-base" value={f.district} onChange={set("district")} data-testid="report-district" /></Field>
       <div className="rounded-xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="text-sm"><p className="font-semibold text-blue-950">GPS location (optional)</p>
           <p className="text-slate-500" data-testid="report-gps-value">{f.latitude != null ? `${f.latitude.toFixed(5)}, ${f.longitude.toFixed(5)}` : "Not added. Use this only if you are at the incident location."}</p></div>

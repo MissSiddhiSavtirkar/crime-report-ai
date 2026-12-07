@@ -15,7 +15,7 @@ import requests
 from dotenv import load_dotenv
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 from motor.motor_asyncio import AsyncIOMotorClient
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from pymongo import ASCENDING, DESCENDING, IndexModel, ReturnDocument
 from pymongo.errors import DuplicateKeyError
 from starlette.concurrency import run_in_threadpool
@@ -75,8 +75,26 @@ CATEGORIES = ["Theft", "Harassment", "Assault", "Robbery", "Cyber fraud", "Domes
               "Missing property", "Vandalism", "Other"]
 STATUSES = ["Submitted", "Acknowledged", "Under Review", "In Progress", "Resolved", "Closed"]
 LANGUAGES = ["English", "Hindi", "Bengali", "Marathi", "Tamil", "Telugu", "Kannada", "Malayalam", "Gujarati"]
-MOBILE_RE = r"^\+?[0-9][0-9 \-]{6,16}$"
+MOBILE_RE = r"^\+?[0-9][0-9 \-]{6,16}$"  # general contact number (stations may use landlines)
+IN_MOBILE_RE = r"^[6-9][0-9]{9}$"
+IN_MOBILE_MSG = "Please enter a valid 10-digit Indian mobile number starting with 6, 7, 8 or 9."
 EMAIL_RE = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+
+
+class Clean(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
+def in_mobile(v: str) -> str:
+    if not isinstance(v, str) or not re.fullmatch(IN_MOBILE_RE, v.strip()):
+        raise ValueError(IN_MOBILE_MSG)
+    return v.strip()
+
+
+def has_letters(v: Optional[str], label: str, n: int = 2) -> Optional[str]:
+    if v is not None and v != "" and sum(ch.isalpha() for ch in v) < n:
+        raise ValueError(f"{label} must contain meaningful text, not only numbers or symbols")
+    return v
 
 
 def now():
@@ -257,17 +275,19 @@ async def startup():
     app.state.index_task = asyncio.create_task(ensure_indexes())
 
 # ---------- models ----------
-class ProfileIn(BaseModel):
+class ProfileIn(Clean):
     full_name: str = Field(min_length=2, max_length=100)
     dob: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
-    mobile: str = Field(pattern=MOBILE_RE)
+    mobile: str
     language: Literal[tuple(LANGUAGES)] = "English"
+
+    _mob = field_validator("mobile")(classmethod(lambda cls, v: in_mobile(v)))
 
     @field_validator("full_name")
     @classmethod
     def name_ok(cls, v):
         v = unicodedata.normalize("NFC", re.sub(r"\s+", " ", v).strip())
-        if len(v) < 2 or unicodedata.category(v[0])[0] != "L" or any(
+        if len(v) < 2 or sum(unicodedata.category(c)[0] == "L" for c in v) < 2 or unicodedata.category(v[0])[0] != "L" or any(
                 unicodedata.category(c)[0] not in "LM" and c not in " .'-" for c in v):
             raise ValueError("Use letters (any language), spaces, dots, apostrophes or hyphens")
         return v
@@ -275,9 +295,12 @@ class ProfileIn(BaseModel):
     @field_validator("dob")
     @classmethod
     def dob_valid(cls, v):
-        d = date.fromisoformat(v)
-        if d > date.today() or d.year < 1900:
+        try:
+            d = date.fromisoformat(v)
+        except ValueError:
             raise ValueError("Enter a valid date of birth")
+        if d > date.today() or d.year < 1900:
+            raise ValueError("Date of birth must be a real date and not in the future")
         return v
 
 
@@ -295,11 +318,15 @@ class EmergencyPrefsIn(BaseModel):
     completed: bool = True
 
 
-class ContactIn(BaseModel):
+class ContactIn(Clean):
     name: str = Field(min_length=2, max_length=80)
     relationship: str = Field(min_length=2, max_length=40)
-    mobile: str = Field(pattern=MOBILE_RE)
+    mobile: str
     email: Optional[str] = Field(None, max_length=120)
+
+    _mob = field_validator("mobile")(classmethod(lambda cls, v: in_mobile(v)))
+    _nm = field_validator("name")(classmethod(lambda cls, v: has_letters(v, "Name")))
+    _rel = field_validator("relationship")(classmethod(lambda cls, v: has_letters(v, "Relationship")))
 
     @field_validator("email")
     @classmethod
@@ -311,7 +338,7 @@ class ContactIn(BaseModel):
         return v.lower()
 
 
-class ReportFields(BaseModel):
+class ReportFields(Clean):
     category: Optional[Literal[tuple(CATEGORIES)]] = None
     title: Optional[str] = Field(None, max_length=120)
     description: Optional[str] = Field(None, max_length=5000)
@@ -330,10 +357,35 @@ class ReportIn(ReportFields):
     category: Literal[tuple(CATEGORIES)]
     title: str = Field(min_length=3, max_length=120)
     description: str = Field(min_length=10, max_length=5000)
-    address: str = Field(min_length=3, max_length=300)
-    district: str = Field(min_length=2, max_length=80)
+    address: Optional[str] = Field(None, max_length=300)
+    district: Optional[str] = Field(None, max_length=80)
     idempotency_key: str = Field(min_length=8, max_length=64)
     draft_id: Optional[str] = None
+
+    _tt = field_validator("title")(classmethod(lambda cls, v: has_letters(v, "Title")))
+    _ds = field_validator("description")(classmethod(lambda cls, v: has_letters(v, "Description", 5)))
+
+    @field_validator("incident_time")
+    @classmethod
+    def time_ok(cls, v):
+        if v:
+            h, m = map(int, v.split(":"))
+            if h > 23 or m > 59:
+                raise ValueError("Enter a valid time (HH:MM)")
+        return v or None
+
+    @model_validator(mode="after")
+    def location_ok(self):
+        online = self.category == "Cyber fraud"
+        if not online and len(self.address or "") < 3:
+            raise ValueError("Incident address or landmark is required (at least 3 characters)")
+        if not online and len(self.district or "") < 2:
+            raise ValueError("District is required for routing to a station")
+        if (self.latitude is None) != (self.longitude is None):
+            raise ValueError("Provide both latitude and longitude, or neither")
+        self.address = self.address or ("Online / not applicable" if online else self.address)
+        self.district = self.district or ""
+        return self
 
     @field_validator("incident_date")
     @classmethod
@@ -343,7 +395,7 @@ class ReportIn(ReportFields):
         return v or None
 
 
-class StationBase(BaseModel):
+class StationBase(Clean):
     name: str = Field(min_length=3, max_length=120)
     phone: str = Field(pattern=MOBILE_RE)
     address: str = Field(min_length=3, max_length=300)
@@ -368,14 +420,14 @@ class PasswordIn(BaseModel):
     password: str = Field(min_length=8, max_length=72)
 
 
-class StatusUpdateIn(BaseModel):
+class StatusUpdateIn(Clean):
     status: Literal[tuple(STATUSES)]
     expected_status: Optional[Literal[tuple(STATUSES)]] = None
     remark: Optional[str] = Field(None, max_length=2000)
     visibility: Literal["citizen", "internal"] = "citizen"
 
 
-class RemarkIn(BaseModel):
+class RemarkIn(Clean):
     remark: str = Field(min_length=2, max_length=2000)
     visibility: Literal["citizen", "internal"] = "citizen"
 
@@ -483,6 +535,8 @@ async def list_contacts(member: dict = Depends(citizen_only)):
 async def add_contact(body: ContactIn, member: dict = Depends(citizen_only)):
     if await db.emergency_contacts.count_documents({"citizen_id": member["user_id"]}) >= 5:
         raise HTTPException(status_code=400, detail="You can save up to 5 trusted guardians")
+    if await db.emergency_contacts.find_one({"citizen_id": member["user_id"], "mobile": body.mobile}):
+        raise HTTPException(status_code=409, detail="A guardian with this mobile number is already saved")
     doc = {"id": new_id(), "citizen_id": member["user_id"], **body.model_dump(), "created_at": now(), "updated_at": now()}
     await db.emergency_contacts.insert_one(doc)
     return out(doc)

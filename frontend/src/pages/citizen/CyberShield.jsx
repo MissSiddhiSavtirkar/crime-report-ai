@@ -11,18 +11,34 @@ import { Card, PageTitle, Pill, NativeSelect } from "@/components/common";
 import { useApi, errMsg, fmtDate } from "@/lib/api";
 
 const STATUS = {
-  safe: { label: "No known threats", cls: "bg-emerald-50 text-emerald-700 border-emerald-200", icon: ShieldCheck, note: "Nothing suspicious was found by the checks we ran. This is not a guarantee of safety — stay careful." },
-  suspicious: { label: "Suspicious", cls: "bg-amber-50 text-amber-800 border-amber-200", icon: ShieldAlert, note: "Warning signs found. Do not pay, share OTPs or enter details." },
+  safe: { label: "No known threats", cls: "bg-emerald-50 text-emerald-700 border-emerald-200", icon: ShieldCheck, note: "The reputation check found no known threat and our independent checks found no warning signs. This is not a guarantee of safety — stay careful." },
+  caution: { label: "Caution", cls: "bg-yellow-50 text-yellow-800 border-yellow-300", icon: ShieldAlert, note: "No known threat was reported, but there are weaker warning signs below. Be careful before entering any details." },
+  suspicious: { label: "Suspicious", cls: "bg-orange-50 text-orange-800 border-orange-300", icon: ShieldAlert, note: "Strong warning signs found. Do not open, pay, share OTPs or enter details." },
   dangerous: { label: "Dangerous", cls: "bg-red-50 text-red-700 border-red-200", icon: ShieldX, note: "Known threat or strong scam signs. Do not open, pay or reply." },
+  invalid: { label: "Invalid web address", cls: "bg-slate-50 text-slate-700 border-slate-300", icon: ShieldX, note: "This is not a valid or supported web address, so it was not checked. Genuine websites never use such addresses." },
   unknown: { label: "Unknown", cls: "bg-slate-50 text-slate-700 border-slate-200", icon: ShieldQuestion, note: "Not enough information to judge. Unknown does not mean safe." },
-  unavailable: { label: "Check unavailable", cls: "bg-slate-50 text-slate-700 border-slate-200", icon: CloudOff, note: "A checking service could not be reached, so no verdict was made. Try again later." },
+  unavailable: { label: "Check unavailable", cls: "bg-slate-50 text-slate-700 border-slate-200", icon: CloudOff, note: "The reputation service could not be reached and no other warning signs were found. This is not a safe verdict — try again later." },
 };
+
+function UrlDetails({ a }) {
+  if (!a?.valid) return null;
+  const Row = ({ k, v }) => (v ? <p><b>{k}:</b> <span className="break-all">{v}</span></p> : null);
+  return (
+    <div className="text-sm bg-white/70 rounded-lg p-3 space-y-0.5" data-testid="url-details">
+      <Row k="Hostname" v={a.hostname} />{a.hostname_ascii !== a.hostname && <Row k="Technical (punycode) form" v={a.hostname_ascii} />}
+      <Row k="Registrable domain" v={a.registrable_domain} /><Row k="Protocol" v={a.scheme === "https" ? "HTTPS (encrypted)" : "HTTP (not encrypted)"} />
+      <Row k="Possible impersonated brand" v={a.impersonated_brand} />{a.character_substitution && <Row k="Character substitution" v="Digits or symbols replace letters" />}
+      {a.official_domain && <p className="text-emerald-700">Registrable domain is on our reference list of official domains.</p>}
+      {a.findings?.filter((x) => x.level === "info").map((x) => <p key={x.text} className="text-slate-600">{x.text}</p>)}
+    </div>
+  );
+}
 
 const List = ({ title, items }) => items?.length ? <div><p className="text-sm font-semibold text-blue-950">{title}</p><ul className="list-disc pl-5 text-sm space-y-0.5">{items.map((x, i) => <li key={i} className="break-words">{x}</li>)}</ul></div> : null;
 
 function resultText(s) {
   const r = s.result;
-  return [`CrimeReport-AI Cyber Shield (${s.kind}) — ${STATUS[s.status].label}`, `Checked: ${s.summary}`, `Time: ${fmtDate(s.created_at)}`,
+  return [`CrimeReport-AI Cyber Shield (${s.kind}) — ${(STATUS[s.status] || STATUS.unknown).label}`, `Checked: ${s.summary}`, `Time: ${fmtDate(s.created_at)}`,
     r.explanation, ...(r.warnings || r.indicators || []).map((x) => `• ${x}`), r.safe_browsing?.matches?.length ? `Google Safe Browsing: ${r.safe_browsing.matches.join(", ")}` : "",
     r.stats ? `VirusTotal: ${r.stats.malicious || 0} malicious, ${r.stats.suspicious || 0} suspicious, ${r.stats.harmless || 0} harmless, ${r.stats.undetected || 0} undetected` : ""].filter(Boolean).join("\n");
 }
@@ -37,16 +53,17 @@ export function ScanResult({ s, extraAction }) {
       <p className="text-sm">{st.note}</p>
       <p className="text-sm text-slate-600 break-all">Checked: <span className="font-mono">{s.summary}</span> · {fmtDate(s.created_at)}</p>
       {r.type === "upi" && <div className="text-sm space-y-0.5 bg-white/70 rounded-lg p-3"><p className="font-semibold text-blue-950">Decoded UPI payment details</p><p><b>Payee:</b> {r.payee_name || "—"} ({r.payee_vpa || "no ID"})</p><p><b>Amount:</b> {r.amount ? `₹${r.amount}` : "not pre-filled"}</p>{r.note && <p><b>Note:</b> {r.note}</p>}{r.info?.map((x) => <p key={x} className="text-slate-600">{x}</p>)}<p className="text-xs text-slate-500">{r.note_on_verification}</p></div>}
+      <UrlDetails a={r.analysis || r.url_check?.analysis} />
       {r.safe_browsing && <p className="text-sm"><b>Google Safe Browsing:</b> {r.safe_browsing.available ? (r.safe_browsing.matches.length ? r.safe_browsing.matches.join(", ") : "no known threat match") : r.safe_browsing.error}</p>}
       {r.url_check?.safe_browsing && <p className="text-sm"><b>Link check:</b> {r.url_check.safe_browsing.available ? (r.url_check.safe_browsing.matches.length ? r.url_check.safe_browsing.matches.join(", ") : "no known threat match") : r.url_check.safe_browsing.error}</p>}
       {r.stats && <p className="text-sm"><b>VirusTotal engines:</b> {r.stats.malicious || 0} malicious · {r.stats.suspicious || 0} suspicious · {r.stats.harmless || 0} harmless · {r.stats.undetected || 0} undetected{r.type ? ` · ${r.type}` : ""}</p>}
       {r.found === false && <p className="text-sm">VirusTotal has never seen this file. That does not make it safe — don't install files from people you don't trust.</p>}
       {r.error && <p className="text-sm">{r.error}</p>}
       {r.explanation && <p className="text-sm">{r.explanation}</p>}
-      <List title={s.status === "suspicious" || s.status === "dangerous" ? "Warning signs" : "Scan findings"} items={r.warnings?.length ? r.warnings : r.indicators} />
+      <List title={["suspicious", "dangerous", "caution", "invalid"].includes(s.status) ? "Warning signs" : "Scan findings"} items={r.warnings?.length ? r.warnings : r.indicators} />
       {r.scam_types?.length > 0 && <div className="flex flex-wrap gap-1">{r.scam_types.map((t) => <Pill key={t} className="bg-white border">{t}</Pill>)}</div>}
       <List title="What to do" items={r.recommended_actions} />
-      {r.links?.length > 0 && <List title="Links found in the message" items={r.links.map((l) => `${l.url} — ${STATUS[l.status].label}`)} />}
+      {r.links?.length > 0 && <List title="Links found" items={r.links.map((l) => `${l.url} — ${(STATUS[l.status] || STATUS.unknown).label}${l.check?.warnings?.length ? `: ${l.check.warnings.join("; ")}` : ""}`)} />}
       {r.extracted_text && <details className="text-sm"><summary className="cursor-pointer font-semibold">Text read from screenshot</summary><p className="whitespace-pre-wrap mt-1">{r.extracted_text}</p></details>}
       <p className="text-xs text-slate-500">Never open suspicious links or pay through unknown QR codes. Lost money? Call 1930 or visit cybercrime.gov.in.</p>
       <div className="flex flex-wrap gap-2">
@@ -200,7 +217,7 @@ function History({ items, reload }) {
         <div key={s.id} className="border rounded-xl p-3">
           <div className="flex items-center justify-between gap-2">
             <button className="text-left min-w-0" onClick={() => setOpen(open === s.id ? null : s.id)} data-testid="history-item">
-              <p className="text-sm font-semibold text-blue-950 truncate">{s.summary}</p><p className="text-xs text-slate-500">{s.kind} · {STATUS[s.status].label} · {fmtDate(s.created_at)}</p></button>
+              <p className="text-sm font-semibold text-blue-950 truncate">{s.summary}</p><p className="text-xs text-slate-500">{s.kind} · {(STATUS[s.status] || STATUS.unknown).label} · {fmtDate(s.created_at)}</p></button>
             <Button variant="ghost" size="icon" className="h-10 w-10 shrink-0" onClick={() => del(s.id)} aria-label="Delete scan" data-testid="history-delete"><Trash2 className="h-4 w-4" /></Button>
           </div>
           {open === s.id && <div className="mt-3"><ScanResult s={s} /></div>}

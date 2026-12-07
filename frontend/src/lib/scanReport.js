@@ -1,5 +1,5 @@
 const KIND = { url: "link", qr: "QR / UPI code", message: "message", screenshot: "screenshot", file: "file / APK" };
-const LABEL = { safe: "no known threats", suspicious: "suspicious", dangerous: "dangerous", unknown: "unknown", unavailable: "check unavailable" };
+const LABEL = { safe: "no known threats", caution: "caution (weaker warning signs)", suspicious: "suspicious", dangerous: "dangerous", invalid: "invalid web address", unknown: "unknown", unavailable: "check unavailable" };
 
 function finding(s) {
   const r = s.result || {};

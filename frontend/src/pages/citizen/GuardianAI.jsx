@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ConversationProvider, useConversation } from "@elevenlabs/react";
 import { Mic, MicOff, PhoneOff, Loader2, FilePlus2, Siren, Phone, Eye, EyeOff } from "lucide-react";
@@ -12,6 +12,7 @@ import { CATEGORIES } from "@/lib/constants";
 const PAGES = { home: "/citizen", report: "/citizen/report/new", my_reports: "/citizen/reports", sos: "/citizen/sos", cyber_shield: "/citizen/cyber-shield",
   evidence: "/citizen/evidence", guardians: "/citizen/guardians", notifications: "/citizen/notifications", profile: "/citizen/profile", help: "/citizen/help" };
 const REQUIRED = ["category", "title", "description", "address", "district"];
+const missingOf = (d) => REQUIRED.filter((k) => !(d[k] || "").toString().trim() && !(d.category === "Cyber fraud" && (k === "address" || k === "district")));
 const FIELDS = ["category", "title", "description", "incident_date", "incident_time", "address", "district", "additional_details"];
 const LIMITS = { title: 120, description: 5000, address: 300, district: 80, additional_details: 2000 };
 const j = (o) => JSON.stringify(o);
@@ -53,16 +54,16 @@ function useTools({ api, nav, sos, ask }) {
       try {
         const res = id ? await api.put(`/drafts/${id}`, data) : await api.post("/drafts", data);
         draft.current = { id: res.data.id, data };
-        return j({ draft_id: res.data.id, saved: data, missing_required: REQUIRED.filter((k) => !data[k]), expires: "24 hours" });
+        return j({ draft_id: res.data.id, saved: data, missing_required: missingOf(data), expires: "24 hours" });
       } catch (e) { return j({ error: errMsg(e) }); }
     },
     submit_report: async ({ draft_id }) => {
       let d;
       try { d = (await api.get(`/drafts/${draft_id || draft.current.id}`)).data; } catch (e) { return j({ error: errMsg(e) }); }
       const data = d.data;
-      const missing = REQUIRED.filter((k) => !data[k]);
+      const missing = missingOf(data);
       if (missing.length) return j({ error: "Missing required details", missing });
-      const ok = await ask({ title: "Submit this complaint?", tone: "blue", lines: [`${data.category}: ${data.title}`, data.description, `${data.address}, ${data.district}`, `${data.incident_date || "date not given"} ${data.incident_time || ""}`] });
+      const ok = await ask({ title: "Submit this complaint?", tone: "blue", lines: [`${data.category}: ${data.title}`, data.description, `${data.address || "online / no address"}, ${data.district || "district not given"}`, `${data.incident_date || "date not given"} ${data.incident_time || ""}`] });
       if (!ok) return j({ submitted: false, note: ok === null ? NOT_CONFIRMED(ok) : "User declined. The draft stays private in My Reports for 24 hours." });
       try {
         const { data: r } = await api.post("/reports", { ...data, idempotency_key: `ai-${d.id}`, draft_id: d.id });
@@ -157,9 +158,16 @@ function GuardianAI() {
       setThinking(who === "user");
       setLines((l) => [...l.slice(-60), { who: who === "user" ? "You" : "Guardian AI", text: m.message }]);
     },
-    onError: (e) => { setErr(typeof e === "string" ? e : e?.message || "Voice connection error. You can retry, or use the manual options below."); setThinking(false); },
-    onDisconnect: () => setThinking(false),
+    onError: (e) => {
+      const msg = typeof e === "string" ? e : e?.message || "";
+      setErr(/quota|credit|limit|payment|insufficient/i.test(msg) ? "Guardian AI is temporarily unavailable (voice service usage limit reached). Please use Report Crime, SOS or Cyber Shield below." : msg || "Voice connection error. You can retry, or use the manual options below.");
+      setThinking(false);
+    },
+    onDisconnect: (d) => { setThinking(false); if (d?.reason === "error") setErr("The voice connection ended unexpectedly. You can retry, or use the manual options below."); },
   });
+  const endRef = useRef(conv.endSession);
+  endRef.current = conv.endSession;
+  useEffect(() => () => { try { endRef.current(); } catch { /* already closed */ } }, []);
   const connected = conv.status === "connected";
   const state = busy || conv.status === "connecting" ? "connecting" : !connected ? "idle" : conv.isSpeaking ? "speaking" : thinking ? "thinking" : "listening";
   const label = { idle: "Tap start and just speak", connecting: "Connecting…", listening: "Listening…", thinking: "Thinking…", speaking: "Speaking…" }[state];

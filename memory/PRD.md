@@ -10,6 +10,12 @@
 - Collections: users, citizen_profiles, police_stations, reports, report_drafts (TTL on expires_at + backend expiry filter), case_updates, emergency_contacts, notifications, audit_logs, counters.
 - In-memory rate limiting on report submit, drafts, profile, ID check, station create, password reset.
 
+## V1.1 (2026-12-06) — security patch; NOT functionally tested by agent (owner instruction)
+- New ElevenLabs account: 10 client tools + prompt + first message pushed to new agent; voice set to Monika Sogam – Deep and Clear (kvQSb3naDTi3sgHwwBC1, added from library); v4 Turbo, stability 0.5, similarity 0.75, deepseek-v41-flash kept. Hindi/Marathi presets, Hinglish, timezone = manual dashboard.
+- backend/url_guard.py: IDNA/UTS46 validation, tldextract (bundled PSL) registrable domain, compact UTS#39-style confusables skeleton, brand reference list, typosquat (1-edit), mixed-script, subdomain impersonation, credentials, IP, shorteners, encoding, phishing words; statuses dangerous/suspicious/caution/safe/invalid/unavailable. Used by URL, QR, message and screenshot links.
+- Validation: Indian mobile ^[6-9]\d{9}$ (profile, guardians, AI tool via backend), Clean models strip whitespace, title/description must contain letters, valid time, lat/lng pairs, cyber-fraud reports may omit address/district (→ admin queue), duplicate guardian mobile 409. Station phone stays general (landline allowed).
+- sw cache cr-shell-v1.1; Guardian AI ends session on page leave, friendly quota errors.
+
 ## V1.0 Final Release (2026-12-06) — implemented; NOT functionally tested by agent (owner instruction)
 - Scan-to-complaint fills Description for all 5 scanners (lib/scanReport.js), AI findings marked unverified in Additional details; optional "Report with this screenshot attached" (explicit upload to Evidence Vault).
 - UPI: fixed amount is informational; warnings only for malformed IDs, bait/"receive money" notes, links, invalid amounts. "Scan findings" vs "Warning signs" heading.

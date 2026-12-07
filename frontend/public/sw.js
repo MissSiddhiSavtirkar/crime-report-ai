@@ -1,6 +1,6 @@
 /* CrimeReport-AI service worker. Caches only the public app shell and static assets.
    Never caches /api/ responses, auth tokens, evidence or any cross-origin request. */
-const SHELL = "cr-shell-v1";
+const SHELL = "cr-shell-v1.1";
 const ASSETS = ["/offline.html", "/manifest.json", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"];
 
 self.addEventListener("install", (e) => {
